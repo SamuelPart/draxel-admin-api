@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="es-PE">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DRAXEL — Admin de Pedidos</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --ink: #0a0a0a;
+      --acid: #ccff00;
+      --card: #111111;
+      --line: #2a2a2a;
+      --muted: #a1a1aa;
+      --white: #ffffff;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --blue: #3b82f6;
+      --purple: #a855f7;
+      --indigo: #6366f1;
+      --red: #ef4444;
+    }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--ink); color: var(--white); min-height: 100vh; padding: 24px; }
+    .max-w { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
+    h1 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
+    .badge-acid { color: var(--ink); background: var(--acid); font-weight: 900; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }
+    .stat { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 4px; }
+    .stat .label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }
+    .stat .value { font-size: 1.75rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .stat .value.amber { color: var(--amber); }
+    .stat .value.blue { color: var(--blue); }
+    .stat .value.purple { color: var(--purple); }
+    .stat .value.indigo { color: var(--indigo); }
+    .stat .value.green { color: var(--green); }
+    .stat .value.red { color: var(--red); }
+    table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+    th { background: #171717; text-align: left; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 800; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+    td { padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 0.9rem; vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover { background: #151515; }
+    .folio { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 700; font-size: 0.85rem; }
+    .total { font-weight: 800; font-variant-numeric: tabular-nums; }
+    .status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; border: 1px solid; }
+    .status.pendiente { background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.45); color: var(--amber); }
+    .status.pagado { background: rgba(59,130,246,0.15); border-color: rgba(59,130,246,0.45); color: var(--blue); }
+    .status.verificado { background: rgba(168,85,247,0.15); border-color: rgba(168,85,247,0.45); color: var(--purple); }
+    .status.enviado { background: rgba(99,102,241,0.15); border-color: rgba(99,102,241,0.45); color: var(--indigo); }
+    .status.entregado { background: rgba(34,197,94,0.15); border-color: rgba(34,197,94,0.45); color: var(--green); }
+    .status.cancelado { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.45); color: var(--red); }
+    .select-status { width: 100%; max-width: 180px; background: #171717; border: 1px solid var(--line); color: var(--white); padding: 6px 10px; border-radius: 8px; font-size: 0.85rem; cursor: pointer; }
+    .select-status:focus { outline: none; border-color: var(--acid); }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    .truncate { max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; background: var(--card); border: 1px solid var(--line); color: var(--white); padding: 8px 14px; border-radius: 10px; font-size: 0.85rem; font-weight: 700; cursor: pointer; text-decoration: none; }
+    .btn:hover { background: #1a1a1a; border-color: #3a3a3a; }
+    .btn.acid { background: var(--acid); color: var(--ink); }
+    .btn.acid:hover { filter: brightness(0.95); }
+    .empty { text-align: center; padding: 60px 20px; color: var(--muted); }
+    .empty h2 { font-size: 1.25rem; color: var(--white); margin-bottom: 8px; font-weight: 800; }
+    .api-url { font-family: ui-monospace, monospace; font-size: 0.8rem; background: #171717; border: 1px solid var(--line); color: var(--acid); padding: 10px 14px; border-radius: 10px; word-break: break-all; margin-bottom: 16px; display: inline-block; }
+    .toast { position: fixed; bottom: 24px; right: 24px; background: var(--card); border: 1px solid var(--line); color: var(--white); padding: 12px 16px; border-radius: 12px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5); transform: translateY(100px); transition: transform 0.25s; z-index: 50; font-size: 0.9rem; }
+    .toast.show { transform: translateY(0); }
+    .toast.ok { border-left: 4px solid var(--green); }
+    .toast.err { border-left: 4px solid var(--red); }
+    @media (max-width: 640px) { body { padding: 12px; } table { font-size: 0.8rem; } th, td { padding: 8px 10px; } }
+  </style>
+</head>
+<body>
+  <div class="max-w">
+    <header>
+      <div>
+        <h1>DRAXEL — Admin de Pedidos</h1>
+        <p class="muted">Sistema remoto para verificar pagos y gestionar envíos</p>
+      </div>
+      <div class="api-url" id="apiUrl">API: <span id="apiHost">cargando…</span></div>
+      <button class="btn acid" onclick="location.reload()" title="Actualizar">🔄 Actualizar</button>
+    </header>
+
+    <div class="stats" id="stats">
+      <div class="stat"><span class="label">Total</span><span class="value" id="statTotal">–</span></div>
+      <div class="stat"><span class="label">Pendiente</span><span class="value amber" id="statPendiente">–</span></div>
+      <div class="stat"><span class="label">Pagado</span><span class="value blue" id="statPagado">–</span></div>
+      <div class="stat"><span class="label">Verificado</span><span class="value purple" id="statVerificado">–</span></div>
+      <div class="stat"><span class="label">En camino</span><span class="value indigo" id="statEnviado">–</span></div>
+      <div class="stat"><span class="label">Entregado</span><span class="value green" id="statEntregado">–</span></div>
+      <div class="stat"><span class="label">Cancelado</span><span class="value red" id="statCancelado">–</span></div>
+    </div>
+
+    <div id="empty" class="empty" style="display:none;">
+      <h2>No hay pedidos aún</h2>
+      <p class="muted">Cuando un cliente complete su compra, aparecerá aquí.</p>
+    </div>
+
+    <table id="table" style="display:none;">
+      <thead>
+        <tr>
+          <th style="width:14%">Folio</th>
+          <th style="width:16%">Fecha</th>
+          <th style="width:16%">Cliente</th>
+          <th style="width:14%">DNI</th>
+          <th style="width:12%">Método</th>
+          <th style="width:12%">Total</th>
+          <th style="width:16%">Estado</th>
+          <th>Dirección</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const API_BASE = (() => {
+      // Por defecto usa el mismo origen donde se abre este archivo.
+      // Cambia esta línea si tu backend está en otro host (Render, Railway, etc.):
+      return window.location.origin;
+    })();
+
+    const $ = (id) => document.getElementById(id);
+    const tbody = $('tbody');
+    const statsEl = {
+      total: $('statTotal'),
+      pendiente: $('statPendiente'),
+      pagado: $('statPagado'),
+      verificado: $('statVerificado'),
+      enviado: $('statEnviado'),
+      entregado: $('statEntregado'),
+      cancelado: $('statCancelado'),
+    };
+    const empty = $('empty');
+    const table = $('table');
+    const apiHost = $('apiHost');
+
+    apiHost.textContent = API_BASE;
+
+    function toast(msg, type = 'ok') {
+      const el = $('toast');
+      el.textContent = msg;
+      el.className = `toast show ${type}`;
+      setTimeout(() => el.classList.remove('show'), 3000);
+    }
+
+    async function load() {
+      try {
+        const [ordersRes, summaryRes] = await Promise.all([
+          fetch(`${API_BASE}/api/orders`),
+          fetch(`${API_BASE}/api/summary`),
+        ]);
+        const ordersData = await ordersRes.json();
+        const summaryData = await summaryRes.json();
+
+        if (!ordersData.success) throw new Error(ordersData.error || 'Error cargando pedidos');
+
+        renderStats(summaryData.summary || {});
+        renderOrders(ordersData.orders || []);
+      } catch (err) {
+        console.error(err);
+        toast('No se pudo conectar con la API: ' + err.message, 'err');
+        empty.style.display = 'block';
+        table.style.display = 'none';
+      }
+    }
+
+    function renderStats(s) {
+      statsEl.total.textContent = s.total ?? 0;
+      statsEl.pendiente.textContent = s.pendiente ?? 0;
+      statsEl.pagado.textContent = s.pagado ?? 0;
+      statsEl.verificado.textContent = s.verificado ?? 0;
+      statsEl.enviado.textContent = s.enviado ?? 0;
+      statsEl.entregado.textContent = s.entregado ?? 0;
+      statsEl.cancelado.textContent = s.cancelado ?? 0;
+    }
+
+    function renderOrders(orders) {
+      tbody.innerHTML = '';
+      if (!orders || orders.length === 0) {
+        empty.style.display = 'block';
+        table.style.display = 'none';
+        return;
+      }
+      empty.style.display = 'none';
+      table.style.display = 'table';
+
+      for (const o of orders) {
+        const tr = document.createElement('tr');
+
+        const fecha = new Date(o.created_at).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        const direccion = `${o.customer_direccion}, ${o.customer_distrito}, ${o.customer_ciudad}`;
+
+        tr.innerHTML = `
+          <td><span class="folio">${o.folio}</span></td>
+          <td>${fecha}</td>
+          <td><div class="truncate" title="${escapeHtml(o.customer_nombre)}">${escapeHtml(o.customer_nombre)}</div></td>
+          <td>${escapeHtml(o.customer_dni)}</td>
+          <td>${escapeHtml(o.payment_method)}</td>
+          <td class="total">${Number(o.total).toLocaleString('es-PE', { style: 'currency', currency: 'PEN', maximumFractionDigits: 0 })}</td>
+          <td>
+            <span class="status ${o.status}">${labelStatus(o.status)}</span>
+            <select class="select-status" data-folio="${o.folio}">${statusOptions(o.status)}</select>
+          </td>
+          <td><div class="truncate muted" title="${escapeHtml(direccion)}">${escapeHtml(direccion)}</div></td>
+        `;
+
+        const select = tr.querySelector('.select-status');
+        select.addEventListener('change', async (e) => {
+          const folio = e.target.dataset.folio;
+          const newStatus = e.target.value;
+          try {
+            const res = await fetch(`${API_BASE}/api/orders/${folio}/status`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status: newStatus }),
+            });
+            const data = await res.json();
+            if (!data.success) throw new Error(data.error || 'Error actualizando');
+            toast(`Pedido ${folio} → ${labelStatus(newStatus)}`);
+            load();
+          } catch (err) {
+            toast('Error al actualizar: ' + err.message, 'err');
+            load();
+          }
+        });
+
+        tbody.appendChild(tr);
+      }
+    }
+
+    function labelStatus(s) {
+      const map = {
+        pendiente: 'Pendiente de pago',
+        pagado: 'Pago recibido',
+        verificado: 'Verificado por DRAXEL',
+        enviado: 'En camino',
+        entregado: 'Entregado',
+        cancelado: 'Cancelado',
+      };
+      return map[s] || s;
+    }
+
+    function statusOptions(current) {
+      const opts = ['pendiente', 'pagado', 'verificado', 'enviado', 'entregado', 'cancelado'];
+      return opts.map(v => `<option value="${v}" ${v === current ? 'selected' : ''}>${labelStatus(v)}</option>`).join('');
+    }
+
+    function escapeHtml(str) {
+      if (str == null) return '';
+      return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    load();
+  </script>
+</body>
+</html>
