@@ -343,6 +343,93 @@ app.patch('/api/orders/:folio/status', requireAdmin, (req, res) => {
   });
 });
 
+// Tabla de productos
+const initProducts = () => {
+  db.run(`
+    CREATE TABLE IF NOT EXISTS products (
+      id TEXT PRIMARY KEY,
+      nombre TEXT NOT NULL,
+      categoria TEXT NOT NULL,
+      precio REAL NOT NULL,
+      descripcion TEXT,
+      imagenes TEXT JSON,
+      tallas TEXT JSON,
+      variantes TEXT JSON,
+      disponible INTEGER DEFAULT 1,
+      nuevo INTEGER DEFAULT 0,
+      rating REAL DEFAULT 0,
+      reviews INTEGER DEFAULT 0
+    )
+  `, (err) => {
+    if (err) {
+      console.error('Error creando tabla products:', err);
+      return;
+    }
+
+    // Verificar si hay productos existentes
+    db.get('SELECT COUNT(*) as count FROM products', [], (err, row) => {
+      if (err || row.count > 0) return;
+
+      // Si no hay productos, insertar los del catálogo (sincronizado con draxel/src/data/products.ts)
+      const px = (id, w = 1200) => `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&cs=tinysrgb&w=${w}`;
+      const productosIniciales = [
+        // — GADGETS —
+        { id: 'aurora-buds', nombre: 'Aurora Buds', categoria: 'gadgets', precio: 149, descripcion: 'Audífonos inalámbricos con cancelación activa de ruido, drivers de 11 mm y hasta 30 horas de reproducción con el estuche.', imagenes: [px('3861162'), px('3861162', 700)], tallas: null, variantes: ['Blanco', 'Negro'], disponible: true, nuevo: false, rating: 4.6, reviews: 863 },
+        { id: 'pulse-speaker', nombre: 'Pulse Speaker 360', categoria: 'gadgets', precio: 229, descripcion: 'Altavoz portátil con sonido envolvente 360°, resistencia IP67 y emparejamiento estéreo para llenar cualquier espacio.', imagenes: [px('261131'), px('261131', 700)], tallas: null, variantes: null, disponible: true, nuevo: false, rating: 4.4, reviews: 402 },
+        { id: 'vantage-35', nombre: 'Vantage 35', categoria: 'gadgets', precio: 899, descripcion: 'Cámara mirrorless de 24 MP con lente fijo 35 mm f/1.8, video 6K y sensor de captura con baja luz brutal.', imagenes: [px('4249165'), px('4249165', 700)], tallas: null, variantes: null, disponible: false, nuevo: true, rating: 4.9, reviews: 158 },
+        { id: 'oneplus-buds-neon', nombre: 'OnePlus Buds Neon', categoria: 'gadgets', precio: 249, descripcion: 'Auriculares OnePlus con estuche en acabado neón, drivers de 10 mm, cancelación activa de ruido y hasta 32 horas de reproducción con el estuche.', imagenes: ['/media/oneplus-buds.png'], tallas: null, variantes: null, disponible: true, nuevo: true, rating: 4.7, reviews: 214 },
+        { id: 'reloj-sport-shock-pastel', nombre: 'Reloj Digital Sport Shock Pastel', categoria: 'gadgets', precio: 25, descripcion: 'Reloj digital en tonos pastel y neón con esfera de alto contraste, correa de resina flexible, fecha, alarma, cronómetro y luz LED. Disponible en rosa, celeste, verde oliva, blanco y coral.', imagenes: ['/media/reloj-sport-shock-pastel.png'], tallas: null, variantes: ['Rosa', 'Celeste', 'Verde Oliva', 'Blanco', 'Coral'], disponible: true, nuevo: true, rating: 4.6, reviews: 187 },
+        // — ROPA —
+        { id: 'hoodie-static', nombre: "Hoodie 'Static'", categoria: 'ropa', precio: 89, descripcion: 'Hoodie oversize de 480 gsm con corte boxy, capucha estructurada y textura que se ve como estática. Corte unisex.', imagenes: [px('1028896'), px('1028896', 700)], tallas: ['S', 'M', 'L', 'XL'], variantes: null, disponible: true, nuevo: true, rating: 4.7, reviews: 640 },
+        { id: 'tee-grid', nombre: "Oversized Tee 'Grid'", categoria: 'ropa', precio: 59, descripcion: 'Camiseta oversize de algodón peina 220 gsm con estampado tipo rejilla y caído amplio. Lavada en frío para un tacto suelto.', imagenes: [px('2431131'), px('2431131', 700)], tallas: ['S', 'M', 'L', 'XL'], variantes: null, disponible: true, nuevo: false, rating: 4.5, reviews: 987 },
+        { id: 'cargo-urban', nombre: "Cargo 'Urban'", categoria: 'ropa', precio: 119, descripcion: 'Pantalón cargo con bolsillos de acceso rápido, pernera recta y tela técnica con 2% de elastano para movilidad real.', imagenes: [px('3408744'), px('3408744', 700)], tallas: ['S', 'M', 'L', 'XL'], variantes: null, disponible: true, nuevo: false, rating: 4.6, reviews: 512 },
+        { id: 'jacket-neon', nombre: "Jacket 'Neon'", categoria: 'ropa', precio: 189, descripcion: 'Chaqueta shell impermeable con costuras reflectivas que se encienden bajo luz. Capa exterior para clima urbano.', imagenes: [px('4455430'), px('4455430', 700)], tallas: ['S', 'M', 'L', 'XL'], variantes: null, disponible: true, nuevo: true, rating: 4.8, reviews: 231 },
+        { id: 'top-draxel', nombre: "Top 'Draxel'", categoria: 'ropa', precio: 79, descripcion: "Top crop de algodón premium con el logo DRAXEL bordado. Corte ceñido de hombro a hombro, tejido elástico que se adapta al movimiento.", imagenes: ['/media/top-draxel.png'], tallas: ['S', 'M', 'L', 'XL'], variantes: null, disponible: true, nuevo: true, rating: 4.9, reviews: 342 },
+        // — ZAPATILLAS —
+        { id: 'runner-a1', nombre: "Runner 'A1'", categoria: 'zapatillas', precio: 159, descripcion: 'Zapatilla de corrida con mediasuela de retorno alto y drop de 8 mm. Placa de carbono opcional para ritmos fuertes.', imagenes: ['/media/nb-530.png', '/media/nb-530.png', px('4236295', 700)], tallas: ['US 7', 'US 8', 'US 9', 'US 10', 'US 12'], variantes: null, disponible: true, nuevo: true, rating: 4.9, reviews: 1502 },
+        { id: 'hightop-volt', nombre: "Hi-Top 'Volt'", categoria: 'zapatillas', precio: 139, descripcion: 'Silueta street de tobillo alto en gamuza con costuras contrastadas en verde ácido. Suela de goma vulcanizada.', imagenes: ['/media/nb-530.png', '/media/nb-530.png', px('4236295', 700)], tallas: ['US 7', 'US 8', 'US 9', 'US 10', 'US 12'], variantes: null, disponible: true, nuevo: false, rating: 4.7, reviews: 864 },
+        { id: 'slide-drift', nombre: "Slide 'Drift'", categoria: 'zapatillas', precio: 79, descripcion: 'Pata de espuma de doble densidad para el día a día. Ultra liviana, antideslizante y fácil de limpiar.', imagenes: [px('15474540'), px('15474540', 700)], tallas: ['US 7', 'US 8', 'US 9', 'US 10', 'US 12'], variantes: null, disponible: false, nuevo: false, rating: 4.2, reviews: 318 },
+        { id: 'trainer-zero', nombre: "Trainer 'Zero'", categoria: 'zapatillas', precio: 199, descripcion: 'Híbrida de gimnasio y calle: horma ancha, base estable y tope de agarre multidireccional. Tu entrenadora diaria.', imagenes: [px('1058179'), px('1058179', 700)], tallas: ['US 7', 'US 8', 'US 9', 'US 10', 'US 12'], variantes: null, disponible: true, nuevo: true, rating: 4.6, reviews: 470 },
+        // — ACCESORIOS —
+        { id: 'cap-acid', nombre: "Cap 'Acid'", categoria: 'accesorios', precio: 39, descripcion: 'Gorra 5-panel de algodón orgánico con visera curvada y cierre metálico. Lavada para un acabado gastado intencional.', imagenes: [px('2529686'), px('2529686', 700)], tallas: null, variantes: ['Negro', 'Gris', 'Verde'], disponible: true, nuevo: false, rating: 4.4, reviews: 1203 },
+        { id: 'shades-x2', nombre: "Shades 'X2'", categoria: 'accesorios', precio: 99, descripcion: 'Lentes polarizados de cristal con montura de acetato y protección UV400. Incluye estuche rígido.', imagenes: [px('4462662'), px('4462662', 700)], tallas: null, variantes: ['Negro', 'Cian'], disponible: true, nuevo: true, rating: 4.7, reviews: 522 },
+        { id: 'backpack-mod', nombre: "Backpack 'Mod'", categoria: 'accesorios', precio: 129, descripcion: 'Mochila 22 L con compartimento acolchado para portátil, bolsillo antirrobo y tela cortada al agua.', imagenes: [px('3197691'), px('3197691', 700)], tallas: null, variantes: null, disponible: true, nuevo: false, rating: 4.8, reviews: 735 },
+        { id: 'tote-draxel', nombre: "Tote 'Draxel'", categoria: 'accesorios', precio: 69, descripcion: 'Tote de lona reforzada con interior forrado y asas largas. El tote para tu drop, tu gimnasio y tu oficina.', imagenes: [px('3427750'), px('3427750', 700)], tallas: null, variantes: null, disponible: true, nuevo: false, rating: 4.3, reviews: 288 },
+        { id: 'set-chience', nombre: "Set de Cocina 'CHiENCE'", categoria: 'accesorios', precio: 299, descripcion: 'Set CHiENCE completo para la cocina: pava eléctrica, tostadora, tablas de cortar, utensilios y contenedores. Acabado moderno y compacto.', imagenes: ['/media/accesorios-real.png', '/media/accesorios-real.png'], tallas: null, variantes: null, disponible: true, nuevo: true, rating: 4.7, reviews: 156 }
+      ];
+
+      const stmt = db.prepare(`
+        INSERT INTO products (
+          id, nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo, rating, reviews
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      productosIniciales.forEach(producto => {
+        stmt.run([
+          producto.id,
+          producto.nombre,
+          producto.categoria,
+          producto.precio,
+          producto.descripcion || '',
+          JSON.stringify(producto.imagenes || []),
+          JSON.stringify(producto.tallas || []),
+          JSON.stringify(producto.variantes || []),
+          producto.disponible ? 1 : 0,
+          producto.nuevo ? 1 : 0,
+          producto.rating || 0,
+          producto.reviews || 0
+        ]);
+      });
+
+      stmt.finalize();
+      console.log('✅ Productos iniciales insertados');
+    });
+  });
+};
+
+// Inicializar tabla de productos
+initProducts();
+
 // Resumen rápido (solo admin)
 app.get('/api/summary', requireAdmin, (req, res) => {
   db.all('SELECT status, COUNT(*) as count FROM orders GROUP BY status', [], (err, rows) => {
@@ -357,6 +444,162 @@ app.get('/api/summary', requireAdmin, (req, res) => {
     });
 
     res.json({ success: true, summary });
+  });
+});
+
+// =============== RUTAS DE PRODUCTOS ===============
+
+// Obtener todos los productos (público)
+app.get('/api/products', (req, res) => {
+  db.all('SELECT * FROM products ORDER BY categoria, nombre', [], (err, rows) => {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+
+    const productos = rows.map(row => ({
+      ...row,
+      imagenes: JSON.parse(row.imagenes || '[]'),
+      tallas: JSON.parse(row.tallas || '[]'),
+      variantes: JSON.parse(row.variantes || '[]'),
+      disponible: !!row.disponible,
+      nuevo: !!row.nuevo,
+      rating: Number(row.rating || 0),
+      reviews: Number(row.reviews || 0)
+    }));
+
+    res.json({ success: true, products: productos });
+  });
+});
+
+// Obtener producto por ID (público)
+app.get('/api/products/:id', (req, res) => {
+  db.get('SELECT * FROM products WHERE id = ?', [req.params.id], (err, row) => {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    if (!row) return res.status(404).json({ success: false, error: 'Producto no encontrado' });
+
+    const producto = {
+      ...row,
+      imagenes: JSON.parse(row.imagenes || '[]'),
+      tallas: JSON.parse(row.tallas || '[]'),
+      variantes: JSON.parse(row.variantes || '[]'),
+      disponible: !!row.disponible,
+      nuevo: !!row.nuevo,
+      rating: Number(row.rating || 0),
+      reviews: Number(row.reviews || 0)
+    };
+
+    res.json({ success: true, product: producto });
+  });
+});
+
+// Validar categoría
+const validateCategoria = (categoria) => {
+  const validCategorias = ['gadgets', 'ropa', 'zapatillas', 'accesorios'];
+  return validCategorias.includes(categoria);
+};
+
+// Crear producto (solo admin)
+app.post('/api/products', requireAdmin, (req, res) => {
+  const { id, nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo } = req.body;
+
+  // Validación
+  if (!id || !nombre || !categoria || !precio) {
+    return res.status(400).json({ success: false, error: 'ID, nombre, categoría y precio son requeridos' });
+  }
+
+  if (!validateCategoria(categoria)) {
+    return res.status(400).json({ success: false, error: 'Categoría inválida' });
+  }
+
+  if (isNaN(precio) || precio < 0) {
+    return res.status(400).json({ success: false, error: 'Precio inválido' });
+  }
+
+  // Verificar si ya existe
+  db.get('SELECT id FROM products WHERE id = ?', [id], (err, row) => {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    if (row) return res.status(409).json({ success: false, error: 'El ID ya existe' });
+
+    const query = `
+      INSERT INTO products (id, nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `;
+
+    const params = [
+      id,
+      nombre,
+      categoria,
+      precio,
+      descripcion || '',
+      JSON.stringify(imagenes || []),
+      JSON.stringify(tallas || []),
+      JSON.stringify(variantes || []),
+      disponible ? 1 : 0,
+      nuevo ? 1 : 0
+    ];
+
+    db.run(query, params, function(err) {
+      if (err) return res.status(500).json({ success: false, error: err.message });
+      res.json({ success: true, id, message: 'Producto creado' });
+    });
+  });
+});
+
+// Actualizar producto (solo admin)
+app.put('/api/products/:id', requireAdmin, (req, res) => {
+  const { nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo } = req.body;
+
+  // Validación
+  if (!nombre || !categoria || !precio) {
+    return res.status(400).json({ success: false, error: 'Nombre, categoría y precio son requeridos' });
+  }
+
+  if (!validateCategoria(categoria)) {
+    return res.status(400).json({ success: false, error: 'Categoría inválida' });
+  }
+
+  if (isNaN(precio) || precio < 0) {
+    return res.status(400).json({ success: false, error: 'Precio inválido' });
+  }
+
+  const query = `
+    UPDATE products SET
+      nombre = ?,
+      categoria = ?,
+      precio = ?,
+      descripcion = ?,
+      imagenes = ?,
+      tallas = ?,
+      variantes = ?,
+      disponible = ?,
+      nuevo = ?
+    WHERE id = ?
+  `;
+
+  const params = [
+    nombre,
+    categoria,
+    precio,
+    descripcion || '',
+    JSON.stringify(imagenes || []),
+    JSON.stringify(tallas || []),
+    JSON.stringify(variantes || []),
+    disponible ? 1 : 0,
+    nuevo ? 1 : 0,
+    req.params.id
+  ];
+
+  db.run(query, params, function(err) {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    if (this.changes === 0) return res.status(404).json({ success: false, error: 'Producto no encontrado' });
+    res.json({ success: true, id: req.params.id, message: 'Producto actualizado' });
+  });
+});
+
+// Eliminar producto (solo admin)
+app.delete('/api/products/:id', requireAdmin, (req, res) => {
+  db.run('DELETE FROM products WHERE id = ?', [req.params.id], function(err) {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    if (this.changes === 0) return res.status(404).json({ success: false, error: 'Producto no encontrado' });
+    res.json({ success: true, id: req.params.id, message: 'Producto eliminado' });
   });
 });
 

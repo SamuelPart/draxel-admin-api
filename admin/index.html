@@ -83,6 +83,8 @@
 
     /* Buttons & Actions */
     .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--card); border: 1px solid var(--line); color: var(--white); padding: 8px 14px; border-radius: 10px; font-size: 0.82rem; font-weight: 700; cursor: pointer; text-decoration: none; transition: all 0.2s; }
+    .btn.danger { background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.4); color: #fca5a5; }
+    .btn.danger:hover { background: rgba(239,68,68,0.25); }
     .btn:hover { background: #20202a; border-color: #3b3b4a; }
     .btn.acid { background: var(--acid); color: var(--ink); border: none; font-weight: 800; }
     .btn.acid:hover { filter: brightness(0.92); }
@@ -152,6 +154,7 @@
       <button class="tab-btn active" onclick="switchTab('ventas')">📊 Panel de Ventas</button>
       <button class="tab-btn" onclick="switchTab('pedidos')">📦 Todos los Pedidos</button>
       <button class="tab-btn" onclick="switchTab('stock')">👟 Stock por Talla</button>
+      <button class="tab-btn" onclick="switchTab('productos')">🏷️ Productos</button>
     </div>
 
     <!-- TAB 1: DASHBOARD DE VENTAS & ANALÍTICA -->
@@ -317,9 +320,70 @@
         </table>
       </div>
     </div>
-  </div>
 
-  <div class="toast" id="toast"></div>
+    <!-- TAB 4: GESTIÓN DE PRODUCTOS -->
+    <div id="tab-productos" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+        <div>
+          <h2 style="font-size:1.1rem; font-weight:800;">Catálogo de Productos</h2>
+          <p class="muted">Agregar, editar y eliminar productos con todos sus detalles</p>
+        </div>
+        <button class="btn acid" onclick="openProductForm()">＋ Agregar producto</button>
+      </div>
+
+      <!-- Formulario producto -->
+      <div id="productFormPanel" class="table-container" style="display:none; margin-bottom:16px;">
+        <h3 id="productFormTitle" style="font-size:1rem; font-weight:800; margin-bottom:12px;">Nuevo producto</h3>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px,1fr)); gap:10px;">
+          <div><label class="muted">ID (slug) *</label><input id="pfId" class="field" placeholder="mi-producto"></div>
+          <div><label class="muted">Nombre *</label><input id="pfNombre" class="field" placeholder="Nombre del producto"></div>
+          <div>
+            <label class="muted">Categoría *</label>
+            <select id="pfCategoria" class="field">
+              <option value="gadgets">Gadgets</option>
+              <option value="ropa">Ropa</option>
+              <option value="zapatillas">Zapatillas</option>
+              <option value="accesorios">Accesorios</option>
+            </select>
+          </div>
+          <div><label class="muted">Precio (S/.) *</label><input id="pfPrecio" class="field" type="number" min="0" step="0.01" placeholder="0.00"></div>
+          <div style="grid-column:1/-1;"><label class="muted">Descripción</label><textarea id="pfDescripcion" class="field" rows="2" placeholder="Descripción del producto"></textarea></div>
+          <div style="grid-column:1/-1;"><label class="muted">Imágenes (URLs, una por línea o separadas por comas)</label><textarea id="pfImagenes" class="field" rows="2" placeholder="https://... /img1.jpg"></textarea></div>
+          <div><label class="muted">Tallas (separadas por comas)</label><input id="pfTallas" class="field" placeholder="S, M, L, XL"></div>
+          <div><label class="muted">Variantes (separadas por comas)</label><input id="pfVariantes" class="field" placeholder="Negro, Blanco"></div>
+          <div style="display:flex; gap:16px; align-items:end;">
+            <label style="display:flex; align-items:center; gap:6px; font-size:0.9rem;"><input id="pfDisponible" type="checkbox" checked> Disponible</label>
+            <label style="display:flex; align-items:center; gap:6px; font-size:0.9rem;"><input id="pfNuevo" type="checkbox"> Nuevo</label>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; margin-top:12px;">
+          <button class="btn acid" onclick="saveProduct()">💾 Guardar</button>
+          <button class="btn" onclick="closeProductForm()">Cancelar</button>
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Producto</th>
+              <th>Categoría</th>
+              <th>Precio</th>
+              <th>Tallas / Variantes</th>
+              <th>Estado</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyProducts"></tbody>
+        </table>
+        <div id="emptyProducts" class="empty" style="display:none;">
+          <h2>Sin productos</h2>
+          <p class="muted">Agrega tu primer producto con el botón "Agregar producto".</p>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <div class="toast" id="toast"></div>
 
@@ -400,7 +464,7 @@
       showLogin();
     })();
 
-    // Mapeo producto -> categoría (los items del pedido no traen categoría)
+    // Mapeo producto -> categoría (fallback; se completa en vivo con /api/products)
     const PRODUCT_CATEGORY = {
       'runner-a1': 'Zapatillas', 'hightop-volt': 'Zapatillas',
       'slide-drift': 'Zapatillas', 'trainer-zero': 'Zapatillas',
@@ -411,6 +475,8 @@
       'cap-acid': 'Accesorios', 'shades-x2': 'Accesorios', 'backpack-mod': 'Accesorios',
       'tote-draxel': 'Accesorios', 'set-chience': 'Accesorios',
     };
+    const CATEGORY_LABEL = { gadgets: 'Gadgets', ropa: 'Ropa', zapatillas: 'Zapatillas', accesorios: 'Accesorios' };
+    let allProducts = [];
 
     function toast(msg, type = 'ok') {
       const el = document.getElementById('toast');
@@ -424,6 +490,7 @@
       document.getElementById('tab-ventas').style.display = 'none';
       document.getElementById('tab-pedidos').style.display = 'none';
       document.getElementById('tab-stock').style.display = 'none';
+      document.getElementById('tab-productos').style.display = 'none';
 
       document.getElementById(`tab-${tabId}`).style.display = 'block';
       event.target.classList.add('active');
@@ -449,6 +516,175 @@
         console.error(err);
         toast('No se pudo conectar con el servidor de pedidos: ' + err.message, 'err');
       }
+      loadProducts();
+    }
+
+    // ============ PRODUCTOS (CRUD) ============
+    async function loadProducts() {
+      try {
+        const res = await fetch(`${API_BASE}/api/products`, { cache: 'no-store' });
+        const data = await res.json();
+        if (data.success) {
+          allProducts = data.products || [];
+          // Completar mapeo de categorías para el dashboard
+          allProducts.forEach(p => {
+            if (p.id && CATEGORY_LABEL[p.categoria]) {
+              PRODUCT_CATEGORY[p.id] = CATEGORY_LABEL[p.categoria];
+            }
+          });
+          // Re-renderizar si la pestaña de productos está visible
+          if (document.getElementById('tab-productos').style.display !== 'none') {
+            renderProductsTable();
+          }
+        }
+      } catch (err) {
+        console.error('No se pudieron cargar productos:', err);
+      }
+    }
+
+    let editingProductId = null;
+
+    function slugify(text) {
+      return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    }
+
+    function openProductForm(product = null) {
+      const panel = document.getElementById('productFormPanel');
+      const title = document.getElementById('productFormTitle');
+      panel.style.display = 'block';
+      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+      if (product) {
+        editingProductId = product.id;
+        title.textContent = `Editar: ${product.nombre}`;
+        document.getElementById('pfId').value = product.id;
+        document.getElementById('pfId').disabled = true;
+        document.getElementById('pfNombre').value = product.nombre;
+        document.getElementById('pfCategoria').value = product.categoria;
+        document.getElementById('pfPrecio').value = product.precio;
+        document.getElementById('pfDescripcion').value = product.descripcion || '';
+        document.getElementById('pfImagenes').value = (product.imagenes || []).join(', ');
+        document.getElementById('pfTallas').value = (product.tallas || []).join(', ');
+        document.getElementById('pfVariantes').value = (product.variantes || []).join(', ');
+        document.getElementById('pfDisponible').checked = !!product.disponible;
+        document.getElementById('pfNuevo').checked = !!product.nuevo;
+      } else {
+        editingProductId = null;
+        title.textContent = 'Nuevo producto';
+        panel.reset();
+        document.getElementById('pfId').disabled = false;
+        document.getElementById('pfDisponible').checked = true;
+      }
+    }
+
+    function closeProductForm() {
+      document.getElementById('productFormPanel').style.display = 'none';
+      editingProductId = null;
+    }
+
+    function parseListInput(value) {
+      return value.split(/[,;]\s*/).map(s => s.trim()).filter(Boolean);
+    }
+
+    async function saveProduct() {
+      const nombre = document.getElementById('pfNombre').value.trim();
+      let id = document.getElementById('pfId').value.trim() || (nombre ? slugify(nombre) : '');
+      const categoria = document.getElementById('pfCategoria').value;
+      const precio = parseFloat(document.getElementById('pfPrecio').value);
+      const descripcion = document.getElementById('pfDescripcion').value.trim();
+      const imagenes = parseListInput(document.getElementById('pfImagenes').value);
+      const tallas = parseListInput(document.getElementById('pfTallas').value);
+      const variantes = parseListInput(document.getElementById('pfVariantes').value);
+      const disponible = document.getElementById('pfDisponible').checked;
+      const nuevo = document.getElementById('pfNuevo').checked;
+
+      if (!nombre || !id || isNaN(precio) || precio < 0) {
+        toast('Completa ID, nombre y precio (>= 0).', 'err');
+        return;
+      }
+      // Si la categoría es ropa/zapatillas y no tiene tallas ni variantes, no pasa nada: se guarda vacío
+
+      const body = { id, nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo };
+
+      try {
+        const method = editingProductId ? 'PUT' : 'POST';
+        const url = editingProductId ? `${API_BASE}/api/products/${editingProductId}` : `${API_BASE}/api/products`;
+        const res = await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify(editingProductId ? body : { ...body, id })
+        });
+        const data = await res.json();
+        if (res.status === 401) { authToken = null; localStorage.removeItem('draxel_admin_token'); showLogin(); return; }
+        if (!data.success) throw new Error(data.error || 'Error al guardar');
+        toast(editingProductId ? `Producto "${nombre}" actualizado ✓` : `Producto "${nombre}" agregado ✓`);
+        closeProductForm();
+        await loadProducts();
+        renderProductsTable();
+      } catch (err) {
+        toast('Error: ' + err.message, 'err');
+      }
+    }
+
+    async function deleteProduct(productId) {
+      const prod = allProducts.find(p => p.id === productId);
+      if (!confirm(`¿Eliminar "${prod ? prod.nombre : productId}" del catálogo?`)) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/products/${productId}`, {
+          method: 'DELETE',
+          headers: authHeaders()
+        });
+        const data = await res.json();
+        if (res.status === 401) { authToken = null; localStorage.removeItem('draxel_admin_token'); showLogin(); return; }
+        if (!data.success) throw new Error(data.error || 'Error al eliminar');
+        toast(`Producto "${prod.nombre}" eliminado ✓`);
+        await loadProducts();
+        renderProductsTable();
+      } catch (err) {
+        toast('Error: ' + err.message, 'err');
+      }
+    }
+
+    function renderProductsTable() {
+      const tbody = document.getElementById('tbodyProducts');
+      const empty = document.getElementById('emptyProducts');
+      if (!tbody) return;
+      if (allProducts.length === 0) {
+        tbody.innerHTML = '';
+        if (empty) empty.style.display = 'block';
+        return;
+      }
+      empty.style.display = 'none';
+      tbody.innerHTML = allProducts.map(p => {
+        const details = [
+          ...(p.tallas || []).length ? [`Tallas: ${(p.tallas || []).join(', ')}`] : [],
+          ...(p.variantes || []).length ? [`Variantes: ${(p.variantes || []).join(', ')}`] : []
+        ].join(' · ') || '—';
+        const badges = [];
+        if (p.disponible) badges.push('<span class="stock-tag good">Disponible</span>');
+        else badges.push('<span class="stock-tag low">Agotado</span>');
+        if (p.nuevo) badges.push('<span class="stock-tag good">Nuevo</span>');
+        return `
+          <tr>
+            <td class="muted">${escapeHtml(p.id)}</td>
+            <td><strong>${escapeHtml(p.nombre)}</strong></td>
+            <td>${CATEGORY_LABEL[p.categoria] || escapeHtml(p.categoria || '')}</td>
+            <td><strong>S/ ${Number(p.precio).toFixed(2)}</strong></td>
+            <td class="muted" style="font-size:0.85rem;">${escapeHtml(details)}</td>
+            <td>${badges.join(' ')}</td>
+            <td style="white-space:nowrap;">
+              <button class="btn" onclick='editProduct("${p.id}")'>✏️ Editar</button>
+              <button class="btn danger" onclick='deleteProduct("${p.id}")'>🗑️ Eliminar</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function editProduct(id) {
+      const prod = allProducts.find(p => p.id === id);
+      if (prod) openProductForm(prod);
     }
 
     function updateDashboard(orders) {
