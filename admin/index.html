@@ -155,6 +155,7 @@
       <button class="tab-btn" onclick="switchTab('pedidos')">📦 Todos los Pedidos</button>
       <button class="tab-btn" onclick="switchTab('stock')">👟 Stock por Talla</button>
       <button class="tab-btn" onclick="switchTab('productos')">🏷️ Productos</button>
+      <button class="tab-btn" onclick="switchTab('clientes')">👥 Clientes</button>
     </div>
 
     <!-- TAB 1: DASHBOARD DE VENTAS & ANALÍTICA -->
@@ -383,6 +384,42 @@
         </div>
       </div>
     </div>
+
+    <!-- TAB 5: GESTIÓN DE CLIENTES (accesos, contraseñas, eliminación) -->
+    <div id="tab-clientes" style="display:none;">
+      <div style="margin-bottom:16px;">
+        <h2 style="font-size:1.1rem; font-weight:800;">Clientes y accesos</h2>
+        <p class="muted">Cuentas registradas, sesiones activas, recuperación de contraseñas y solicitudes de eliminación</p>
+      </div>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Correo</th>
+              <th>Nombre</th>
+              <th>Rol</th>
+              <th>Registro</th>
+              <th>Sesiones</th>
+              <th>Pedidos</th>
+              <th>Eliminación</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyClients"></tbody>
+        </table>
+        <div id="emptyClients" class="empty" style="display:none;">
+          <h2>Sin clientes</h2>
+          <p class="muted">Todavía no hay cuentas registradas.</p>
+        </div>
+      </div>
+
+      <p class="muted" style="margin-top:12px; font-size:0.85rem;">
+        «Código» emite un PIN de 6 dígitos válido por 24 h: entrégalo al cliente y él lo canjea en “Olvidé mi contraseña”.
+        «Nueva contraseña» define la contraseña directamente y cierra todas sus sesiones.
+        «Eliminar» borra la cuenta de forma permanente (conserva sus pedidos sin vínculo).
+      </p>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -393,6 +430,7 @@
     let chartStatusInstance = null;
     let chartCategoryInstance = null;
     let authToken = localStorage.getItem('draxel_admin_token');
+    let adminUser = null;
 
     // ============ AUTH (panel admin) ============
     function authHeaders() {
@@ -405,6 +443,7 @@
     }
 
     function showApp(user) {
+      adminUser = user;
       document.getElementById('loginScreen').style.display = 'none';
       document.getElementById('appShell').style.display = 'block';
       document.getElementById('adminUserLabel').textContent = `👤 ${user.email}`;
@@ -491,9 +530,11 @@
       document.getElementById('tab-pedidos').style.display = 'none';
       document.getElementById('tab-stock').style.display = 'none';
       document.getElementById('tab-productos').style.display = 'none';
+      document.getElementById('tab-clientes').style.display = 'none';
 
       document.getElementById(`tab-${tabId}`).style.display = 'block';
       event.target.classList.add('active');
+      if (tabId === 'clientes') loadClients();
     }
 
     async function load() {
@@ -685,6 +726,128 @@
     function editProduct(id) {
       const prod = allProducts.find(p => p.id === id);
       if (prod) openProductForm(prod);
+    }
+
+    // ==================== CLIENTES ====================
+    let allClients = [];
+
+    async function loadClients() {
+      try {
+        const res = await fetch(`${API_BASE}/api/users`, { headers: authHeaders() });
+        const data = await res.json();
+        if (res.status === 401) { authToken = null; localStorage.removeItem('draxel_admin_token'); showLogin(); return; }
+        if (!data.success) throw new Error(data.error || 'Error al cargar clientes');
+        allClients = data.users || [];
+        renderClientsTable();
+      } catch (err) {
+        toast('Error: ' + err.message, 'err');
+      }
+    }
+
+    function fmtDate(s) {
+      if (!s) return '—';
+      const d = new Date(s);
+      return isNaN(d) ? s : d.toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+
+    function renderClientsTable() {
+      const tbody = document.getElementById('tbodyClients');
+      const empty = document.getElementById('emptyClients');
+      if (!tbody) return;
+      if (allClients.length === 0) {
+        tbody.innerHTML = '';
+        if (empty) empty.style.display = 'block';
+        return;
+      }
+      empty.style.display = 'none';
+      tbody.innerHTML = allClients.map(u => {
+        const isSelf = adminUser && u.id === adminUser.id;
+        const isAdmin = u.role === 'admin';
+        const roleBadge = isAdmin
+          ? '<span class="stock-tag good">Admin</span>'
+          : '<span class="stock-tag low">Cliente</span>';
+        const delStatus = u.deletion_requested_at
+          ? `<span class="stock-tag low" title="${escapeHtml(u.deletion_reason || '')}">Solicitada ${fmtDate(u.deletion_requested_at)}</span>`
+          : '<span class="muted">—</span>';
+        let actions = '';
+        if (!isAdmin) {
+          actions = `
+            <button class="btn" onclick="issueResetCode(${u.id})" title="Emitir código de recuperación (24 h)">🔑 Código</button>
+            <button class="btn" onclick="setUserPassword(${u.id})">Nueva contraseña</button>`;
+          if (!isSelf) {
+            actions += ` <button class="btn danger" onclick="deleteClient(${u.id})">🗑️ Eliminar</button>`;
+          }
+        } else {
+          actions = '<span class="muted">—</span>';
+        }
+        return `
+          <tr>
+            <td><strong>${escapeHtml(u.email || '')}</strong></td>
+            <td>${escapeHtml(u.nombre || '')}</td>
+            <td>${roleBadge}</td>
+            <td class="muted">${fmtDate(u.created_at)}</td>
+            <td>${u.active_sessions}</td>
+            <td>${u.order_count}</td>
+            <td>${delStatus}</td>
+            <td style="white-space:nowrap;">${actions}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function issueResetCode(userId) {
+      const u = allClients.find(x => x.id === userId);
+      try {
+        const res = await fetch(`${API_BASE}/api/users/${userId}/password-reset`, {
+          method: 'POST',
+          headers: authHeaders()
+        });
+        const data = await res.json();
+        if (res.status === 401) { authToken = null; localStorage.removeItem('draxel_admin_token'); showLogin(); return; }
+        if (!data.success) throw new Error(data.error || 'Error al emitir código');
+        toast(`Código para ${u ? u.email : userId}: ${data.code} (válido hasta ${data.expires_at})`, 'ok');
+      } catch (err) {
+        toast('Error: ' + err.message, 'err');
+      }
+    }
+
+    async function setUserPassword(userId) {
+      const u = allClients.find(x => x.id === userId);
+      const np = prompt(`Nueva contraseña para ${u ? u.email : userId} (mín. 6 caracteres). Se cerrarán todas sus sesiones:`);
+      if (np === null) return;
+      if (np.length < 6) { alert('La contraseña debe tener al menos 6 caracteres.'); return; }
+      try {
+        const res = await fetch(`${API_BASE}/api/users/${userId}/set-password`, {
+          method: 'POST',
+          headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ newPassword: np })
+        });
+        const data = await res.json();
+        if (res.status === 401) { authToken = null; localStorage.removeItem('draxel_admin_token'); showLogin(); return; }
+        if (!data.success) throw new Error(data.error || 'Error al cambiar contraseña');
+        toast(`Contraseña de ${u ? u.email : userId} actualizada ✓ (sesiones cerradas)`, 'ok');
+        await loadClients();
+      } catch (err) {
+        toast('Error: ' + err.message, 'err');
+      }
+    }
+
+    async function deleteClient(userId) {
+      const u = allClients.find(x => x.id === userId);
+      if (!confirm(`¿Eliminar permanentemente la cuenta de ${u ? u.email : userId}? Sus pedidos se conservarán sin vínculo de usuario. Esta acción no se puede deshacer.`)) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/users/${userId}/delete`, {
+          method: 'POST',
+          headers: authHeaders()
+        });
+        const data = await res.json();
+        if (res.status === 401) { authToken = null; localStorage.removeItem('draxel_admin_token'); showLogin(); return; }
+        if (!data.success) throw new Error(data.error || 'Error al eliminar la cuenta');
+        toast(data.message || 'Cuenta eliminada ✓', 'ok');
+        await loadClients();
+      } catch (err) {
+        toast('Error: ' + err.message, 'err');
+      }
     }
 
     function updateDashboard(orders) {

@@ -68,6 +68,24 @@ db.run(`
   )
 `);
 
+// Códigos de recuperación de contraseña (los emite el admin; 24 h de validez)
+db.run(`
+  CREATE TABLE IF NOT EXISTS password_resets (
+    token TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    expires_at TEXT NOT NULL
+  )
+`);
+
+// Solicitudes de eliminación de cuenta (las aprueba el admin)
+db.run(`
+  CREATE TABLE IF NOT EXISTS deletion_requests (
+    user_id INTEGER PRIMARY KEY,
+    reason TEXT,
+    requested_at TEXT NOT NULL
+  )
+`);
+
 // Migración: asociar pedidos a una cuenta (ignora si ya existe la columna)
 db.exec('ALTER TABLE orders ADD COLUMN user_id INTEGER', (err) => {
   if (err && !/duplicate column/i.test(err.message)) {
@@ -240,6 +258,183 @@ app.get('/api/me/orders', async (req, res) => {
     db.all('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC', [req.user.id], (err, rows) => {
       if (err) return res.status(500).json({ success: false, error: err.message });
       res.json({ success: true, orders: rows.map(mapOrderRow) });
+    });
+  });
+});
+
+// ==================== GESTIÓN DE USUARIOS ====================
+
+// Cambiar la contraseña del usuario autenticado (requiere la actual)
+app.put('/api/auth/password', async (req, res) => {
+  const user = await getSessionUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Sesión no válida o ausente' });
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof newPassword !== 'string' || newPassword.length < 6) {
+    return res.status(400).json({ success: false, error: 'La nueva contraseña debe tener al menos 6 caracteres' });
+  }
+  db.get('SELECT password_hash FROM users WHERE id = ?', [user.id], (err, row) => {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    if (!row || !verifyPassword(String(currentPassword || ''), row.password_hash)) {
+      return res.status(400).json({ success: false, error: 'La contraseña actual no es correcta' });
+    }
+    const { salt, hash } = makePasswordHash(newPassword);
+    db.run('UPDATE users SET password_hash = ? WHERE id = ?', [`${salt}:${hash}`, user.id], function(e2) {
+      if (e2) return res.status(500).json({ success: false, error: e2.message });
+      // Invalidar el resto de sesiones del usuario: solo queda la actual
+      db.run('DELETE FROM sessions WHERE user_id = ? AND token <> ?', [
+        user.id,
+        getToken(req),
+      ]);
+      res.json({ success: true, message: 'Contraseña actualizada' });
+    });
+  });
+});
+
+// Cliente solicita la eliminación de su cuenta (la aprueba el admin)
+app.post('/api/account/deletion-request', async (req, res) => {
+  const user = await getSessionUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Sesión no válida o ausente' });
+  const reason = String((req.body || {}).reason || '').slice(0, 500) || null;
+  db.run('INSERT OR REPLACE INTO deletion_requests (user_id, reason, requested_at) VALUES (?, ?, ?)',
+    [user.id, reason, new Date().toISOString()], (err) => {
+      if (err) return res.status(500).json({ success: false, error: err.message });
+      res.json({ success: true, message: 'Solicitud enviada. La cuenta se eliminará cuando la admin la apruebe.' });
+    });
+});
+
+// Cliente consulta el estado de su solicitud de eliminación
+app.get('/api/account/deletion-request', async (req, res) => {
+  const user = await getSessionUser(req);
+  if (!user) return res.status(401).json({ success: false, error: 'Sesión no válida o ausente' });
+  db.get('SELECT requested_at FROM deletion_requests WHERE user_id = ?', [user.id], (err, row) => {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    res.json({ success: true, pending: !!row, requested_at: row ? row.requested_at : null });
+  });
+});
+
+// Admin: emitir código de recuperación para un usuario (6 dígitos, 24 h)
+app.post('/api/users/:id/password-reset', requireAdmin, (req, res) => {
+  const code = String(crypto.randomInt(0, 900000) + 100000).toString();
+  const expires = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+  db.get('SELECT id FROM users WHERE id = ?', [Number(req.params.id)], (err, row) => {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    if (!row) return res.status(404).json({ success: false, error: 'Usuario no encontrado' });
+    db.run('INSERT OR REPLACE INTO password_resets (token, user_id, expires_at) VALUES (?, ?, ?)',
+      [code, Number(req.params.id), expires], (e2) => {
+        if (e2) return res.status(500).json({ success: false, error: e2.message });
+        res.json({ success: true, code, expires_at: expires });
+      });
+  });
+});
+
+// Redención del código de recuperación (público: email + código + nueva contraseña)
+app.post('/api/auth/reset-password', (req, res) => {
+  const { email, code, newPassword } = req.body || {};
+  const mail = String(email || '').trim().toLowerCase();
+  const c = String(code || '').trim();
+  if (!mail || !c) {
+    return res.status(400).json({ success: false, error: 'Correo y código requeridos' });
+  }
+  if (typeof newPassword !== 'string' || newPassword.length < 6) {
+    return res.status(400).json({ success: false, error: 'La nueva contraseña debe tener al menos 6 caracteres' });
+  }
+  db.get(
+    'SELECT user_id FROM password_resets WHERE token = ? AND expires_at > ?',
+    [c, new Date().toISOString()],
+    (err, reset) => {
+      if (err) return res.status(500).json({ success: false, error: err.message });
+      if (!reset) return res.status(400).json({ success: false, error: 'Código inválido o vencido' });
+      db.get('SELECT id, email FROM users WHERE email = ?', [mail], (e2, user) => {
+        if (e2) return res.status(500).json({ success: false, error: e2.message });
+        if (!user || Number(user.id) !== Number(reset.user_id)) {
+          return res.status(400).json({ success: false, error: 'El código no corresponde a ese correo' });
+        }
+        const { salt, hash } = makePasswordHash(newPassword);
+        db.run('UPDATE users SET password_hash = ? WHERE id = ?', [`${salt}:${hash}`, user.id], function(e3) {
+          if (e3) return res.status(500).json({ success: false, error: e3.message });
+          // Consumir el código y dejar al usuario sin sesiones activas
+          db.run('DELETE FROM password_resets WHERE token = ?', [c]);
+          db.run('DELETE FROM sessions WHERE user_id = ?', [user.id]);
+          res.json({ success: true, message: 'Contraseña actualizada' });
+        });
+      });
+    }
+  );
+});
+
+// Admin: forzar nueva contraseña para un usuario (sin código)
+app.post('/api/users/:id/set-password', requireAdmin, (req, res) => {
+  const { newPassword } = req.body || {};
+  if (typeof newPassword !== 'string' || newPassword.length < 6) {
+    return res.status(400).json({ success: false, error: 'La contraseña debe tener al menos 6 caracteres' });
+  }
+  db.get('SELECT id FROM users WHERE id = ?', [Number(req.params.id)], (err, row) => {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    if (!row) return res.status(404).json({ success: false, error: 'Usuario no encontrado' });
+    const { salt, hash } = makePasswordHash(newPassword);
+    db.run('UPDATE users SET password_hash = ? WHERE id = ?', [`${salt}:${hash}`, row.id], function(e2) {
+      if (e2) return res.status(500).json({ success: false, error: e2.message });
+      // Todas las sesiones del usuario quedan invalidadas
+      db.run('DELETE FROM sessions WHERE user_id = ?', [row.id]);
+      res.json({ success: true, message: 'Contraseña restablecida' });
+    });
+  });
+});
+
+// Admin: ver clientes y sus accesos
+app.get('/api/users', requireAdmin, (req, res) => {
+  db.all(
+    `SELECT u.id, u.email, u.nombre, u.role, u.created_at,
+       (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?) AS active_sessions,
+       (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS order_count,
+       dr.requested_at AS deletion_requested_at, dr.reason AS deletion_reason
+     FROM users u
+     LEFT JOIN deletion_requests dr ON dr.user_id = u.id
+     ORDER BY u.role = 'admin' DESC, u.created_at DESC`,
+    [new Date().toISOString()],
+    (err, rows) => {
+      if (err) return res.status(500).json({ success: false, error: err.message });
+      res.json({ success: true, users: rows.map((r) => ({
+        id: Number(r.id),
+        email: r.email,
+        nombre: r.nombre,
+        role: r.role,
+        created_at: r.created_at,
+        active_sessions: Number(r.active_sessions),
+        order_count: Number(r.order_count),
+        deletion_requested_at: r.deletion_requested_at,
+        deletion_reason: r.deletion_reason,
+      })) });
+    }
+  );
+});
+
+// Admin: aprueba y ejecuta la eliminación de una cuenta
+app.post('/api/users/:id/delete', requireAdmin, (req, res) => {
+  const uid = Number(req.params.id);
+  if (uid === Number(req.user.id)) {
+    return res.status(400).json({ success: false, error: 'No puedes eliminar tu propia cuenta de admin' });
+  }
+  db.get('SELECT role FROM users WHERE id = ?', [uid], (err, row) => {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    if (!row) return res.status(404).json({ success: false, error: 'Usuario no encontrado' });
+    if (row.role === 'admin') {
+      return res.status(400).json({ success: false, error: 'No se puede eliminar una cuenta de admin desde aquí' });
+    }
+    // 1) desvincular pedidos (se conserva el historial, sin cuenta)
+    db.run('UPDATE orders SET user_id = NULL WHERE user_id = ?', [uid], (e1) => {
+      if (e1) return res.status(500).json({ success: false, error: e1.message });
+      // 2) borrar sus sesiones y peticiones (código + eliminación)
+      db.run('DELETE FROM sessions WHERE user_id = ?', [uid], (e2) => {
+        if (e2) return res.status(500).json({ success: false, error: e2.message });
+        db.run('DELETE FROM deletion_requests WHERE user_id = ?', [uid], (e3) => {
+          if (e3) return res.status(500).json({ success: false, error: e3.message });
+          db.run('DELETE FROM users WHERE id = ?', [uid], function(e4) {
+            if (e4) return res.status(500).json({ success: false, error: e4.message });
+            res.json({ success: true, message: 'Cuenta eliminada: sus pedidos se conservan sin vínculo' });
+          });
+        });
+      });
     });
   });
 });
