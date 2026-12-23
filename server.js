@@ -185,7 +185,8 @@ app.get('/api/health', (req, res) => {
 app.post('/api/auth/register', (req, res) => {
   const { nombre, email, password } = req.body || {};
   const mail = String(email || '').trim().toLowerCase();
-  if (!mail.includes('@')) {
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!mail || !emailRegex.test(mail)) {
     return res.status(400).json({ success: false, error: 'Correo inválido' });
   }
   if (typeof password !== 'string' || password.length < 6) {

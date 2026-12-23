@@ -151,11 +151,11 @@
 
     <!-- Navigation Tabs -->
     <div class="nav-tabs">
-      <button class="tab-btn active" onclick="switchTab('ventas')">📊 Panel de Ventas</button>
-      <button class="tab-btn" onclick="switchTab('pedidos')">📦 Todos los Pedidos</button>
-      <button class="tab-btn" onclick="switchTab('stock')">👟 Stock por Talla</button>
-      <button class="tab-btn" onclick="switchTab('productos')">🏷️ Productos</button>
-      <button class="tab-btn" onclick="switchTab('clientes')">👥 Clientes</button>
+      <button class="tab-btn active" data-tab="ventas" onclick="switchTab('ventas')">📊 Panel de Ventas</button>
+      <button class="tab-btn" data-tab="pedidos" onclick="switchTab('pedidos')">📦 Todos los Pedidos</button>
+      <button class="tab-btn" data-tab="stock" onclick="switchTab('stock')">👟 Stock por Talla</button>
+      <button class="tab-btn" data-tab="productos" onclick="switchTab('productos')">🏷️ Productos</button>
+      <button class="tab-btn" data-tab="clientes" onclick="switchTab('clientes')">👥 Clientes</button>
     </div>
 
     <!-- TAB 1: DASHBOARD DE VENTAS & ANALÍTICA -->
@@ -252,71 +252,16 @@
         <table>
           <thead>
             <tr>
+              <th>ID</th>
               <th>Producto</th>
               <th>Categoría</th>
-              <th>Tallas Disponibles</th>
-              <th>Stock Estimado</th>
-              <th>Estado Inventario</th>
-              <th>Acción</th>
+              <th>Precio</th>
+              <th>Stock</th>
+              <th>Estado</th>
+              <th>Acciones</th>
             </tr>
           </thead>
           <tbody id="tbodyStock">
-            <tr>
-              <td><strong>Runner 'A1' (NB 530)</strong></td>
-              <td>Zapatillas</td>
-              <td>US 7, US 8, US 9, US 10, US 12</td>
-              <td>24 pares</td>
-              <td><span class="stock-tag good">En Stock</span></td>
-              <td><button class="btn" onclick="toast('Inventario verificado para Runner A1')">✏️ Ajustar</button></td>
-            </tr>
-            <tr>
-              <td><strong>Hi-Top 'Volt'</strong></td>
-              <td>Zapatillas</td>
-              <td>US 7, US 8, US 9, US 10, US 12</td>
-              <td>12 pares</td>
-              <td><span class="stock-tag low">Stock Bajo</span></td>
-              <td><button class="btn" onclick="toast('Inventario verificado para Hi-Top Volt')">✏️ Ajustar</button></td>
-            </tr>
-            <tr>
-              <td><strong>Top 'Draxel'</strong></td>
-              <td>Ropa</td>
-              <td>S, M, L, XL</td>
-              <td>40 unidades</td>
-              <td><span class="stock-tag good">En Stock</span></td>
-              <td><button class="btn" onclick="toast('Inventario verificado para Top Draxel')">✏️ Ajustar</button></td>
-            </tr>
-            <tr>
-              <td><strong>Hoodie 'Static'</strong></td>
-              <td>Ropa</td>
-              <td>S, M, L, XL</td>
-              <td>18 unidades</td>
-              <td><span class="stock-tag good">En Stock</span></td>
-              <td><button class="btn" onclick="toast('Inventario verificado para Hoodie Static')">✏️ Ajustar</button></td>
-            </tr>
-            <tr>
-              <td><strong>OnePlus Buds Neon</strong></td>
-              <td>Gadgets</td>
-              <td>Talla única</td>
-              <td>8 unidades</td>
-              <td><span class="stock-tag low">Stock Bajo</span></td>
-              <td><button class="btn" onclick="toast('Inventario verificado para OnePlus Buds')">✏️ Ajustar</button></td>
-            </tr>
-            <tr>
-              <td><strong>Reloj Digital Sport Shock Pastel</strong></td>
-              <td>Gadgets</td>
-              <td>Rosa, Celeste, Verde Oliva, Blanco, Coral</td>
-              <td>35 unidades</td>
-              <td><span class="stock-tag good">En Stock</span></td>
-              <td><button class="btn" onclick="toast('Inventario verificado para Reloj Sport Shock')">✏️ Ajustar</button></td>
-            </tr>
-            <tr>
-              <td><strong>Set de Cocina 'CHiENCE'</strong></td>
-              <td>Accesorios</td>
-              <td>Set completo</td>
-              <td>15 unidades</td>
-              <td><span class="stock-tag good">En Stock</span></td>
-              <td><button class="btn" onclick="toast('Inventario verificado para Set CHiENCE')">✏️ Ajustar</button></td>
-            </tr>
           </tbody>
         </table>
       </div>
@@ -527,7 +472,9 @@
     }
 
     function switchTab(tabId) {
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.tab === tabId);
+      });
       document.getElementById('tab-ventas').style.display = 'none';
       document.getElementById('tab-pedidos').style.display = 'none';
       document.getElementById('tab-stock').style.display = 'none';
@@ -535,8 +482,9 @@
       document.getElementById('tab-clientes').style.display = 'none';
 
       document.getElementById(`tab-${tabId}`).style.display = 'block';
-      event.target.classList.add('active');
       if (tabId === 'clientes') loadClients();
+      if (tabId === 'stock') renderStockTable();
+      if (tabId === 'productos') renderProductsTable();
     }
 
     async function load() {
@@ -578,6 +526,10 @@
           // Re-renderizar si la pestaña de productos está visible
           if (document.getElementById('tab-productos').style.display !== 'none') {
             renderProductsTable();
+          }
+          // Re-renderizar si la pestaña de stock está visible
+          if (document.getElementById('tab-stock').style.display !== 'none') {
+            renderStockTable();
           }
         }
       } catch (err) {
@@ -740,7 +692,47 @@
 
     function editProduct(id) {
       const prod = allProducts.find(p => p.id === id);
-      if (prod) openProductForm(prod);
+      if (!prod) return;
+      // El formulario de edición vive en la pestaña Productos: cambiar a ella antes de abrirlo
+      if (document.getElementById('tab-productos').style.display === 'none') {
+        switchTab('productos');
+      }
+      openProductForm(prod);
+    }
+
+    function renderStockTable() {
+      const tbody = document.getElementById('tbodyStock');
+      if (!tbody) return;
+      if (allProducts.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="muted" style="text-align:center; padding:16px;">Sin productos en el catálogo</td></tr>';
+        return;
+      }
+      tbody.innerHTML = allProducts.map(p => {
+        const stockVal = (p.stock === undefined || p.stock === null) ? -1 : Number(p.stock);
+        const stockCell = stockVal < 0
+          ? '<span class="stock-tag">∞ sin límite</span>'
+          : stockVal === 0
+            ? '<span class="stock-tag out">0 · Agotado</span>'
+            : stockVal <= 5
+              ? `<span class="stock-tag low">${stockVal} en stock</span>`
+              : `<span class="stock-tag good">${stockVal} en stock</span>`;
+        const estadoCell = p.disponible
+          ? '<span class="stock-tag good">Disponible</span>'
+          : '<span class="stock-tag out">No disponible</span>';
+        return `
+          <tr>
+            <td><strong>${escapeHtml(p.id)}</strong></td>
+            <td>${escapeHtml(p.nombre)}</td>
+            <td>${escapeHtml(CATEGORY_LABEL[p.categoria] || p.categoria || '')}</td>
+            <td>S/ ${Number(p.precio).toFixed(2)}</td>
+            <td>${stockCell}</td>
+            <td>${estadoCell}</td>
+            <td style="white-space:nowrap;">
+              <button class="btn" onclick='editProduct("${p.id}")'>✏️ Ajustar</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
     }
 
     // ==================== CLIENTES ====================
