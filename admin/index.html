@@ -352,6 +352,7 @@
           <div style="grid-column:1/-1;"><label class="muted">Imágenes (URLs, una por línea o separadas por comas)</label><textarea id="pfImagenes" class="field" rows="2" placeholder="https://... /img1.jpg"></textarea></div>
           <div><label class="muted">Tallas (separadas por comas)</label><input id="pfTallas" class="field" placeholder="S, M, L, XL"></div>
           <div><label class="muted">Variantes (separadas por comas)</label><input id="pfVariantes" class="field" placeholder="Negro, Blanco"></div>
+          <div><label class="muted">Stock (unidades; -1 = sin límite, 0 = agotado)</label><input id="pfStock" class="field" type="number" min="-1" step="1" placeholder="-1"></div>
           <div style="display:flex; gap:16px; align-items:end;">
             <label style="display:flex; align-items:center; gap:6px; font-size:0.9rem;"><input id="pfDisponible" type="checkbox" checked> Disponible</label>
             <label style="display:flex; align-items:center; gap:6px; font-size:0.9rem;"><input id="pfNuevo" type="checkbox"> Nuevo</label>
@@ -372,6 +373,7 @@
               <th>Categoría</th>
               <th>Precio</th>
               <th>Tallas / Variantes</th>
+              <th>Stock</th>
               <th>Estado</th>
               <th>Acciones</th>
             </tr>
@@ -608,6 +610,7 @@
         document.getElementById('pfImagenes').value = (product.imagenes || []).join(', ');
         document.getElementById('pfTallas').value = (product.tallas || []).join(', ');
         document.getElementById('pfVariantes').value = (product.variantes || []).join(', ');
+        document.getElementById('pfStock').value = (product.stock === undefined || product.stock === null) ? -1 : product.stock;
         document.getElementById('pfDisponible').checked = !!product.disponible;
         document.getElementById('pfNuevo').checked = !!product.nuevo;
       } else {
@@ -616,6 +619,7 @@
         panel.reset();
         document.getElementById('pfId').disabled = false;
         document.getElementById('pfDisponible').checked = true;
+        document.getElementById('pfStock').value = -1;
       }
     }
 
@@ -639,6 +643,8 @@
       const variantes = parseListInput(document.getElementById('pfVariantes').value);
       const disponible = document.getElementById('pfDisponible').checked;
       const nuevo = document.getElementById('pfNuevo').checked;
+      const stockRaw = document.getElementById('pfStock').value;
+      const stock = stockRaw === '' ? -1 : parseInt(stockRaw, 10);
 
       if (!nombre || !id || isNaN(precio) || precio < 0) {
         toast('Completa ID, nombre y precio (>= 0).', 'err');
@@ -646,7 +652,7 @@
       }
       // Si la categoría es ropa/zapatillas y no tiene tallas ni variantes, no pasa nada: se guarda vacío
 
-      const body = { id, nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo };
+      const body = { id, nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo, stock: isNaN(stock) ? -1 : stock };
 
       try {
         const method = editingProductId ? 'PUT' : 'POST';
@@ -706,6 +712,14 @@
         if (p.disponible) badges.push('<span class="stock-tag good">Disponible</span>');
         else badges.push('<span class="stock-tag low">Agotado</span>');
         if (p.nuevo) badges.push('<span class="stock-tag good">Nuevo</span>');
+        const stockVal = (p.stock === undefined || p.stock === null) ? -1 : Number(p.stock);
+        const stockCell = stockVal < 0
+          ? '<span class="stock-tag">∞ sin límite</span>'
+          : stockVal === 0
+            ? '<span class="stock-tag out">0 · Agotado</span>'
+            : stockVal <= 5
+              ? `<span class="stock-tag low">${stockVal} en stock</span>`
+              : `<span class="stock-tag good">${stockVal} en stock</span>`;
         return `
           <tr>
             <td class="muted">${escapeHtml(p.id)}</td>
@@ -713,6 +727,7 @@
             <td>${CATEGORY_LABEL[p.categoria] || escapeHtml(p.categoria || '')}</td>
             <td><strong>S/ ${Number(p.precio).toFixed(2)}</strong></td>
             <td class="muted" style="font-size:0.85rem;">${escapeHtml(details)}</td>
+            <td>${stockCell}</td>
             <td>${badges.join(' ')}</td>
             <td style="white-space:nowrap;">
               <button class="btn" onclick='editProduct("${p.id}")'>✏️ Editar</button>

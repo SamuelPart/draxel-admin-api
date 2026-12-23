@@ -338,28 +338,36 @@ app.post('/api/auth/reset-password', (req, res) => {
   if (typeof newPassword !== 'string' || newPassword.length < 6) {
     return res.status(400).json({ success: false, error: 'La nueva contraseña debe tener al menos 6 caracteres' });
   }
-  db.get(
-    'SELECT user_id FROM password_resets WHERE token = ? AND expires_at > ?',
-    [c, new Date().toISOString()],
-    (err, reset) => {
-      if (err) return res.status(500).json({ success: false, error: err.message });
-      if (!reset) return res.status(400).json({ success: false, error: 'Código inválido o vencido' });
-      db.get('SELECT id, email FROM users WHERE email = ?', [mail], (e2, user) => {
-        if (e2) return res.status(500).json({ success: false, error: e2.message });
-        if (!user || Number(user.id) !== Number(reset.user_id)) {
-          return res.status(400).json({ success: false, error: 'El código no corresponde a ese correo' });
-        }
-        const { salt, hash } = makePasswordHash(newPassword);
-        db.run('UPDATE users SET password_hash = ? WHERE id = ?', [`${salt}:${hash}`, user.id], function(e3) {
-          if (e3) return res.status(500).json({ success: false, error: e3.message });
-          // Consumir el código y dejar al usuario sin sesiones activas
-          db.run('DELETE FROM password_resets WHERE token = ?', [c]);
-          db.run('DELETE FROM sessions WHERE user_id = ?', [user.id]);
-          res.json({ success: true, message: 'Contraseña actualizada' });
-        });
-      });
+  // Verificar que el correo sea válido y corresponda a una cuenta real
+  const emailValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail);
+  db.get('SELECT id FROM users WHERE email = ?', [mail], (err, user) => {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    if (!emailValido || !user) {
+      return res.status(400).json({ success: false, error: 'Correo inválido o no existe' });
     }
-  );
+    db.get(
+      'SELECT user_id FROM password_resets WHERE token = ? AND expires_at > ?',
+      [c, new Date().toISOString()],
+      (err, reset) => {
+        if (err) return res.status(500).json({ success: false, error: err.message });
+        if (!reset) return res.status(400).json({ success: false, error: 'Código inválido o vencido' });
+        db.get('SELECT id, email FROM users WHERE email = ?', [mail], (e2, u2) => {
+          if (e2) return res.status(500).json({ success: false, error: e2.message });
+          if (!u2 || Number(u2.id) !== Number(reset.user_id)) {
+            return res.status(400).json({ success: false, error: 'El código no corresponde a ese correo' });
+          }
+          const { salt, hash } = makePasswordHash(newPassword);
+          db.run('UPDATE users SET password_hash = ? WHERE id = ?', [`${salt}:${hash}`, u2.id], function(e3) {
+            if (e3) return res.status(500).json({ success: false, error: e3.message });
+            // Consumir el código y dejar al usuario sin sesiones activas
+            db.run('DELETE FROM password_resets WHERE token = ?', [c]);
+            db.run('DELETE FROM sessions WHERE user_id = ?', [u2.id]);
+            res.json({ success: true, message: 'Contraseña actualizada' });
+          });
+        });
+      }
+    );
+  });
 });
 
 // Admin: forzar nueva contraseña para un usuario (sin código)
@@ -553,13 +561,20 @@ const initProducts = () => {
       disponible INTEGER DEFAULT 1,
       nuevo INTEGER DEFAULT 0,
       rating REAL DEFAULT 0,
-      reviews INTEGER DEFAULT 0
+      reviews INTEGER DEFAULT 0,
+      stock INTEGER DEFAULT -1
     )
   `, (err) => {
     if (err) {
       console.error('Error creando tabla products:', err);
       return;
     }
+    // Migración: agregar columna stock a bases de datos existentes (-1 = sin límite)
+    db.exec('ALTER TABLE products ADD COLUMN stock INTEGER DEFAULT -1', (err2) => {
+      if (err2 && !/duplicate column/i.test(err2.message)) {
+        console.error('No se pudo migrar products.stock:', err2.message);
+      }
+    });
 
     // Verificar si hay productos existentes
     db.get('SELECT COUNT(*) as count FROM products', [], (err, row) => {
@@ -657,7 +672,8 @@ app.get('/api/products', (req, res) => {
       disponible: !!row.disponible,
       nuevo: !!row.nuevo,
       rating: Number(row.rating || 0),
-      reviews: Number(row.reviews || 0)
+      reviews: Number(row.reviews || 0),
+      stock: row.stock === undefined || row.stock === null ? -1 : Number(row.stock)
     }));
 
     res.json({ success: true, products: productos });
@@ -678,7 +694,8 @@ app.get('/api/products/:id', (req, res) => {
       disponible: !!row.disponible,
       nuevo: !!row.nuevo,
       rating: Number(row.rating || 0),
-      reviews: Number(row.reviews || 0)
+      reviews: Number(row.reviews || 0),
+      stock: row.stock === undefined || row.stock === null ? -1 : Number(row.stock)
     };
 
     res.json({ success: true, product: producto });
@@ -691,9 +708,17 @@ const validateCategoria = (categoria) => {
   return validCategorias.includes(categoria);
 };
 
+// Normalizar stock: -1 = sin límite, 0 = agotado, n>0 = unidades disponibles
+const normalizeStock = (stock) => {
+  if (stock === undefined || stock === null || stock === '') return -1;
+  const n = Number(stock);
+  if (!Number.isFinite(n)) return -1;
+  return Math.max(-1, Math.floor(n));
+};
+
 // Crear producto (solo admin)
 app.post('/api/products', requireAdmin, (req, res) => {
-  const { id, nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo } = req.body;
+  const { id, nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo, stock } = req.body;
 
   // Validación
   if (!id || !nombre || !categoria || !precio) {
@@ -714,8 +739,8 @@ app.post('/api/products', requireAdmin, (req, res) => {
     if (row) return res.status(409).json({ success: false, error: 'El ID ya existe' });
 
     const query = `
-      INSERT INTO products (id, nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO products (id, nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo, stock)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const params = [
@@ -728,7 +753,8 @@ app.post('/api/products', requireAdmin, (req, res) => {
       JSON.stringify(tallas || []),
       JSON.stringify(variantes || []),
       disponible ? 1 : 0,
-      nuevo ? 1 : 0
+      nuevo ? 1 : 0,
+      normalizeStock(stock)
     ];
 
     db.run(query, params, function(err) {
@@ -740,7 +766,7 @@ app.post('/api/products', requireAdmin, (req, res) => {
 
 // Actualizar producto (solo admin)
 app.put('/api/products/:id', requireAdmin, (req, res) => {
-  const { nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo } = req.body;
+  const { nombre, categoria, precio, descripcion, imagenes, tallas, variantes, disponible, nuevo, stock } = req.body;
 
   // Validación
   if (!nombre || !categoria || !precio) {
@@ -765,7 +791,8 @@ app.put('/api/products/:id', requireAdmin, (req, res) => {
       tallas = ?,
       variantes = ?,
       disponible = ?,
-      nuevo = ?
+      nuevo = ?,
+      stock = ?
     WHERE id = ?
   `;
 
@@ -779,6 +806,7 @@ app.put('/api/products/:id', requireAdmin, (req, res) => {
     JSON.stringify(variantes || []),
     disponible ? 1 : 0,
     nuevo ? 1 : 0,
+    normalizeStock(stock),
     req.params.id
   ];
 
