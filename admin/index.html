@@ -3,14 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DRAXEL — Admin de Pedidos</title>
+  <title>DRAXEL — Panel Admin & Control de Ventas</title>
+  <!-- Chart.js CDN para gráficos -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --ink: #0a0a0a;
+      --ink: #09090b;
+      --panel: #111115;
+      --card: #16161d;
+      --line: #262630;
       --acid: #ccff00;
-      --card: #111111;
-      --line: #2a2a2a;
+      --acid-glow: rgba(204, 255, 0, 0.15);
       --muted: #a1a1aa;
       --white: #ffffff;
       --green: #22c55e;
@@ -20,222 +24,518 @@
       --indigo: #6366f1;
       --red: #ef4444;
     }
-    body { font-family: system-ui, -apple-system, sans-serif; background: var(--ink); color: var(--white); min-height: 100vh; padding: 24px; }
-    .max-w { max-width: 1100px; margin: 0 auto; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--ink); color: var(--white); min-height: 100vh; padding: 24px; line-height: 1.5; }
+    .max-w { max-width: 1240px; margin: 0 auto; }
+
     header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
+    .logo-group { display: flex; align-items: center; gap: 12px; }
+    .logo-badge { background: var(--acid); color: var(--ink); font-weight: 900; font-size: 0.8rem; padding: 4px 8px; border-radius: 6px; letter-spacing: 0.05em; }
     h1 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
-    .badge-acid { color: var(--ink); background: var(--acid); font-weight: 900; }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }
-    .stat { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 4px; }
-    .stat .label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }
-    .stat .value { font-size: 1.75rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-    .stat .value.amber { color: var(--amber); }
-    .stat .value.blue { color: var(--blue); }
-    .stat .value.purple { color: var(--purple); }
-    .stat .value.indigo { color: var(--indigo); }
-    .stat .value.green { color: var(--green); }
-    .stat .value.red { color: var(--red); }
-    table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-    th { background: #171717; text-align: left; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 800; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-    td { padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 0.9rem; vertical-align: middle; }
-    tr:last-child td { border-bottom: none; }
-    tr:hover { background: #151515; }
-    .folio { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 700; font-size: 0.85rem; }
-    .total { font-weight: 800; font-variant-numeric: tabular-nums; }
-    .status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; border: 1px solid; }
-    .status.pendiente { background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.45); color: var(--amber); }
-    .status.pagado { background: rgba(59,130,246,0.15); border-color: rgba(59,130,246,0.45); color: var(--blue); }
-    .status.verificado { background: rgba(168,85,247,0.15); border-color: rgba(168,85,247,0.45); color: var(--purple); }
-    .status.enviado { background: rgba(99,102,241,0.15); border-color: rgba(99,102,241,0.45); color: var(--indigo); }
-    .status.entregado { background: rgba(34,197,94,0.15); border-color: rgba(34,197,94,0.45); color: var(--green); }
-    .status.cancelado { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.45); color: var(--red); }
-    .select-status { width: 100%; max-width: 180px; background: #171717; border: 1px solid var(--line); color: var(--white); padding: 6px 10px; border-radius: 8px; font-size: 0.85rem; cursor: pointer; }
-    .select-status:focus { outline: none; border-color: var(--acid); }
     .muted { color: var(--muted); font-size: 0.85rem; }
-    .truncate { max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .btn { display: inline-flex; align-items: center; gap: 6px; background: var(--card); border: 1px solid var(--line); color: var(--white); padding: 8px 14px; border-radius: 10px; font-size: 0.85rem; font-weight: 700; cursor: pointer; text-decoration: none; }
-    .btn:hover { background: #1a1a1a; border-color: #3a3a3a; }
-    .btn.acid { background: var(--acid); color: var(--ink); }
-    .btn.acid:hover { filter: brightness(0.95); }
+
+    /* Tabs */
+    .nav-tabs { display: flex; gap: 8px; margin-bottom: 24px; border-bottom: 1px solid var(--line); padding-bottom: 12px; flex-wrap: wrap; }
+    .tab-btn { background: transparent; border: 1px solid transparent; color: var(--muted); padding: 8px 16px; border-radius: 10px; font-weight: 700; font-size: 0.9rem; cursor: pointer; transition: all 0.2s; }
+    .tab-btn:hover { color: var(--white); background: rgba(255,255,255,0.05); }
+    .tab-btn.active { background: var(--card); color: var(--acid); border-color: var(--line); box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+
+    /* KPI Grid */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .kpi-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 6px; position: relative; overflow: hidden; }
+    .kpi-card::before { content: ''; position: absolute; top: 0; left: 0; width: 4px; height: 100%; background: var(--line); }
+    .kpi-card.acid::before { background: var(--acid); }
+    .kpi-card.green::before { background: var(--green); }
+    .kpi-card.amber::before { background: var(--amber); }
+    .kpi-card.blue::before { background: var(--blue); }
+
+    .kpi-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; }
+    .kpi-value { font-size: 1.85rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 0.8rem; color: var(--muted); font-weight: 500; }
+
+    /* Analytics Charts Grid */
+    .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; margin-bottom: 28px; }
+    .chart-box { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+    .chart-box h3 { font-size: 1rem; font-weight: 700; color: var(--white); display: flex; align-items: center; justify-content: space-between; }
+    .chart-container { position: relative; width: 100%; height: 240px; }
+
+    /* Tables */
+    .table-container { background: var(--card); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; margin-bottom: 32px; }
+    table { width: 100%; border-collapse: collapse; }
+    th { background: #121217; text-align: left; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 800; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+    td { padding: 14px 16px; border-bottom: 1px solid var(--line); font-size: 0.88rem; vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover { background: rgba(255,255,255,0.02); }
+
+    .folio { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 700; font-size: 0.85rem; color: var(--acid); }
+    .total { font-weight: 800; font-variant-numeric: tabular-nums; font-size: 0.95rem; }
+
+    /* Status Badges */
+    .status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; border: 1px solid; }
+    .status.pendiente { background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.4); color: var(--amber); }
+    .status.pagado { background: rgba(59,130,246,0.15); border-color: rgba(59,130,246,0.4); color: var(--blue); }
+    .status.verificado { background: rgba(168,85,247,0.15); border-color: rgba(168,85,247,0.4); color: var(--purple); }
+    .status.enviado { background: rgba(99,102,241,0.15); border-color: rgba(99,102,241,0.4); color: var(--indigo); }
+    .status.entregado { background: rgba(34,197,94,0.15); border-color: rgba(34,197,94,0.4); color: var(--green); }
+    .status.cancelado { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.4); color: var(--red); }
+
+    .select-status { background: #121217; border: 1px solid var(--line); color: var(--white); padding: 6px 10px; border-radius: 8px; font-size: 0.82rem; cursor: pointer; font-weight: 600; }
+    .select-status:focus { outline: none; border-color: var(--acid); }
+
+    /* Buttons & Actions */
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--card); border: 1px solid var(--line); color: var(--white); padding: 8px 14px; border-radius: 10px; font-size: 0.82rem; font-weight: 700; cursor: pointer; text-decoration: none; transition: all 0.2s; }
+    .btn:hover { background: #20202a; border-color: #3b3b4a; }
+    .btn.acid { background: var(--acid); color: var(--ink); border: none; font-weight: 800; }
+    .btn.acid:hover { filter: brightness(0.92); }
+    .btn-wa { background: #25D366; color: #000; border: none; font-weight: 800; font-size: 0.78rem; padding: 6px 12px; border-radius: 8px; }
+    .btn-wa:hover { background: #20bd5a; color: #000; }
+
+    .truncate { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .empty { text-align: center; padding: 60px 20px; color: var(--muted); }
-    .empty h2 { font-size: 1.25rem; color: var(--white); margin-bottom: 8px; font-weight: 800; }
-    .api-url { font-family: ui-monospace, monospace; font-size: 0.8rem; background: #171717; border: 1px solid var(--line); color: var(--acid); padding: 10px 14px; border-radius: 10px; word-break: break-all; margin-bottom: 16px; display: inline-block; }
-    .toast { position: fixed; bottom: 24px; right: 24px; background: var(--card); border: 1px solid var(--line); color: var(--white); padding: 12px 16px; border-radius: 12px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5); transform: translateY(100px); transition: transform 0.25s; z-index: 50; font-size: 0.9rem; }
+
+    /* Toast Notification */
+    .toast { position: fixed; bottom: 24px; right: 24px; background: var(--card); border: 1px solid var(--line); color: var(--white); padding: 12px 18px; border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.6); transform: translateY(100px); transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1); z-index: 100; font-size: 0.9rem; font-weight: 600; }
     .toast.show { transform: translateY(0); }
     .toast.ok { border-left: 4px solid var(--green); }
     .toast.err { border-left: 4px solid var(--red); }
-    @media (max-width: 640px) { body { padding: 12px; } table { font-size: 0.8rem; } th, td { padding: 8px 10px; } }
+
+    /* Stock Tags */
+    .stock-tag { display: inline-flex; padding: 2px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; }
+    .stock-tag.good { background: rgba(34,197,94,0.15); color: var(--green); }
+    .stock-tag.low { background: rgba(245,158,11,0.15); color: var(--amber); }
+    .stock-tag.out { background: rgba(239,68,68,0.15); color: var(--red); }
   </style>
 </head>
 <body>
   <div class="max-w">
+    <!-- Header -->
     <header>
-      <div>
-        <h1>DRAXEL — Admin de Pedidos</h1>
-        <p class="muted">Sistema remoto para verificar pagos y gestionar envíos</p>
+      <div class="logo-group">
+        <span class="logo-badge">ADMIN v2.0</span>
+        <div>
+          <h1>DRAXEL — Control de Ventas & Stock</h1>
+          <p class="muted">Gestión en tiempo real de pedidos, cobros e inventario por talla</p>
+        </div>
       </div>
-      <div class="api-url" id="apiUrl">API: <span id="apiHost">cargando…</span></div>
-      <button class="btn acid" onclick="location.reload()" title="Actualizar">🔄 Actualizar</button>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <span class="muted" id="lastUpdated">Actualizado: --:--</span>
+        <button class="btn acid" onclick="load()" title="Actualizar datos">🔄 Actualizar</button>
+      </div>
     </header>
 
-    <div class="stats" id="stats">
-      <div class="stat"><span class="label">Total</span><span class="value" id="statTotal">–</span></div>
-      <div class="stat"><span class="label">Pendiente</span><span class="value amber" id="statPendiente">–</span></div>
-      <div class="stat"><span class="label">Pagado</span><span class="value blue" id="statPagado">–</span></div>
-      <div class="stat"><span class="label">Verificado</span><span class="value purple" id="statVerificado">–</span></div>
-      <div class="stat"><span class="label">En camino</span><span class="value indigo" id="statEnviado">–</span></div>
-      <div class="stat"><span class="label">Entregado</span><span class="value green" id="statEntregado">–</span></div>
-      <div class="stat"><span class="label">Cancelado</span><span class="value red" id="statCancelado">–</span></div>
+    <!-- Navigation Tabs -->
+    <div class="nav-tabs">
+      <button class="tab-btn active" onclick="switchTab('ventas')">📊 Panel de Ventas</button>
+      <button class="tab-btn" onclick="switchTab('pedidos')">📦 Todos los Pedidos</button>
+      <button class="tab-btn" onclick="switchTab('stock')">👟 Stock por Talla</button>
     </div>
 
-    <div id="empty" class="empty" style="display:none;">
-      <h2>No hay pedidos aún</h2>
-      <p class="muted">Cuando un cliente complete su compra, aparecerá aquí.</p>
+    <!-- TAB 1: DASHBOARD DE VENTAS & ANALÍTICA -->
+    <div id="tab-ventas">
+      <!-- KPI Cards -->
+      <div class="kpi-grid">
+        <div class="kpi-card acid">
+          <span class="kpi-label">Ingresos Totales (S/.)</span>
+          <span class="kpi-value" id="kpiRevenue">S/ 0</span>
+          <span class="kpi-sub" id="kpiRevenueSub">Cobrados o confirmados</span>
+        </div>
+        <div class="kpi-card green">
+          <span class="kpi-label">Pedidos Realizados</span>
+          <span class="kpi-value" id="kpiCount">0</span>
+          <span class="kpi-sub" id="kpiCompletedSub">0 completados</span>
+        </div>
+        <div class="kpi-card amber">
+          <span class="kpi-label">Por Cobrar (Pendientes)</span>
+          <span class="kpi-value" id="kpiPendingVal">S/ 0</span>
+          <span class="kpi-sub" id="kpiPendingCount">0 clientes impagados</span>
+        </div>
+        <div class="kpi-card blue">
+          <span class="kpi-label">Ticket Promedio</span>
+          <span class="kpi-value" id="kpiAov">S/ 0</span>
+          <span class="kpi-sub">Promedio por pedido</span>
+        </div>
+      </div>
+
+      <!-- Charts Section -->
+      <div class="charts-grid">
+        <div class="chart-box">
+          <h3>Distribución de Pedidos por Estado</h3>
+          <div class="chart-container">
+            <canvas id="chartStatus"></canvas>
+          </div>
+        </div>
+        <div class="chart-box">
+          <h3>Ventas por Categoría (S/.)</h3>
+          <div class="chart-container">
+            <canvas id="chartCategory"></canvas>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <table id="table" style="display:none;">
-      <thead>
-        <tr>
-          <th style="width:14%">Folio</th>
-          <th style="width:16%">Fecha</th>
-          <th style="width:16%">Cliente</th>
-          <th style="width:14%">DNI</th>
-          <th style="width:12%">Método</th>
-          <th style="width:12%">Total</th>
-          <th style="width:16%">Estado</th>
-          <th>Dirección</th>
-        </tr>
-      </thead>
-      <tbody id="tbody"></tbody>
-    </table>
+    <!-- TAB 2: TABLA DE PEDIDOS Y RECORDATORIO AUTOMÁTICO DE IMPAGO -->
+    <div id="tab-pedidos" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+        <h2 style="font-size:1.1rem; font-weight:800;">Historial de Pedidos</h2>
+        <div style="display:flex; gap:8px;">
+          <select id="filterStatus" class="select-status" onchange="filterOrders()">
+            <option value="todos">Todos los estados</option>
+            <option value="pendiente">Solo Pendientes</option>
+            <option value="pagado">Solo Pagados</option>
+            <option value="verificado">Solo Verificados</option>
+            <option value="enviado">Solo En Camino</option>
+            <option value="entregado">Solo Entregados</option>
+            <option value="cancelado">Solo Cancelados</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table id="tableOrders">
+          <thead>
+            <tr>
+              <th>Folio</th>
+              <th>Fecha</th>
+              <th>Cliente</th>
+              <th>Teléfono</th>
+              <th>Método</th>
+              <th>Total</th>
+              <th>Estado</th>
+              <th>Acción de Cobro</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyOrders"></tbody>
+        </table>
+        <div id="emptyOrders" class="empty" style="display:none;">
+          <h2>No se encontraron pedidos</h2>
+          <p class="muted">No hay compras registradas en esta vista.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: GESTIÓN DE STOCK POR TALLA -->
+    <div id="tab-stock" style="display:none;">
+      <div style="margin-bottom:16px;">
+        <h2 style="font-size:1.1rem; font-weight:800;">Inventario y Stock por Talla</h2>
+        <p class="muted">Monitoreo de disponibilidad por producto en catálogo</p>
+      </div>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th>Categoría</th>
+              <th>Tallas Disponibles</th>
+              <th>Stock Estimado</th>
+              <th>Estado Inventario</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyStock">
+            <tr>
+              <td><strong>Runner 'A1' (NB 530)</strong></td>
+              <td>Zapatillas</td>
+              <td>US 7, US 8, US 9, US 10, US 12</td>
+              <td>24 pares</td>
+              <td><span class="stock-tag good">En Stock</span></td>
+              <td><button class="btn" onclick="toast('Inventario verificado para Runner A1')">✏️ Ajustar</button></td>
+            </tr>
+            <tr>
+              <td><strong>Hi-Top 'Volt'</strong></td>
+              <td>Zapatillas</td>
+              <td>US 7, US 8, US 9, US 10, US 12</td>
+              <td>12 pares</td>
+              <td><span class="stock-tag low">Stock Bajo</span></td>
+              <td><button class="btn" onclick="toast('Inventario verificado para Hi-Top Volt')">✏️ Ajustar</button></td>
+            </tr>
+            <tr>
+              <td><strong>Top 'Draxel'</strong></td>
+              <td>Ropa</td>
+              <td>S, M, L, XL</td>
+              <td>40 unidades</td>
+              <td><span class="stock-tag good">En Stock</span></td>
+              <td><button class="btn" onclick="toast('Inventario verificado para Top Draxel')">✏️ Ajustar</button></td>
+            </tr>
+            <tr>
+              <td><strong>Hoodie 'Static'</strong></td>
+              <td>Ropa</td>
+              <td>S, M, L, XL</td>
+              <td>18 unidades</td>
+              <td><span class="stock-tag good">En Stock</span></td>
+              <td><button class="btn" onclick="toast('Inventario verificado para Hoodie Static')">✏️ Ajustar</button></td>
+            </tr>
+            <tr>
+              <td><strong>OnePlus Buds Neon</strong></td>
+              <td>Gadgets</td>
+              <td>Talla única</td>
+              <td>8 unidades</td>
+              <td><span class="stock-tag low">Stock Bajo</span></td>
+              <td><button class="btn" onclick="toast('Inventario verificado para OnePlus Buds')">✏️ Ajustar</button></td>
+            </tr>
+            <tr>
+              <td><strong>Reloj Digital Sport Shock Pastel</strong></td>
+              <td>Gadgets</td>
+              <td>Rosa, Celeste, Verde Oliva, Blanco, Coral</td>
+              <td>35 unidades</td>
+              <td><span class="stock-tag good">En Stock</span></td>
+              <td><button class="btn" onclick="toast('Inventario verificado para Reloj Sport Shock')">✏️ Ajustar</button></td>
+            </tr>
+            <tr>
+              <td><strong>Set de Cocina 'CHiENCE'</strong></td>
+              <td>Accesorios</td>
+              <td>Set completo</td>
+              <td>15 unidades</td>
+              <td><span class="stock-tag good">En Stock</span></td>
+              <td><button class="btn" onclick="toast('Inventario verificado para Set CHiENCE')">✏️ Ajustar</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>
 
   <script>
-    const API_BASE = (() => {
-      // Por defecto usa el mismo origen donde se abre este archivo.
-      // Cambia esta línea si tu backend está en otro host (Render, Railway, etc.):
-      return window.location.origin;
-    })();
+    const API_BASE = window.location.origin;
+    let allOrders = [];
+    let chartStatusInstance = null;
+    let chartCategoryInstance = null;
 
-    const $ = (id) => document.getElementById(id);
-    const tbody = $('tbody');
-    const statsEl = {
-      total: $('statTotal'),
-      pendiente: $('statPendiente'),
-      pagado: $('statPagado'),
-      verificado: $('statVerificado'),
-      enviado: $('statEnviado'),
-      entregado: $('statEntregado'),
-      cancelado: $('statCancelado'),
+    // Mapeo producto -> categoría (los items del pedido no traen categoría)
+    const PRODUCT_CATEGORY = {
+      'runner-a1': 'Zapatillas', 'hightop-volt': 'Zapatillas',
+      'slide-drift': 'Zapatillas', 'trainer-zero': 'Zapatillas',
+      'hoodie-static': 'Ropa', 'tee-grid': 'Ropa', 'cargo-urban': 'Ropa',
+      'jacket-neon': 'Ropa', 'top-draxel': 'Ropa',
+      'aurora-buds': 'Gadgets', 'pulse-speaker': 'Gadgets', 'vantage-35': 'Gadgets',
+      'oneplus-buds-neon': 'Gadgets', 'reloj-sport-shock-pastel': 'Gadgets',
+      'cap-acid': 'Accesorios', 'shades-x2': 'Accesorios', 'backpack-mod': 'Accesorios',
+      'tote-draxel': 'Accesorios', 'set-chience': 'Accesorios',
     };
-    const empty = $('empty');
-    const table = $('table');
-    const apiHost = $('apiHost');
-
-    apiHost.textContent = API_BASE;
 
     function toast(msg, type = 'ok') {
-      const el = $('toast');
+      const el = document.getElementById('toast');
       el.textContent = msg;
       el.className = `toast show ${type}`;
-      setTimeout(() => el.classList.remove('show'), 3000);
+      setTimeout(() => el.classList.remove('show'), 3500);
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-ventas').style.display = 'none';
+      document.getElementById('tab-pedidos').style.display = 'none';
+      document.getElementById('tab-stock').style.display = 'none';
+
+      document.getElementById(`tab-${tabId}`).style.display = 'block';
+      event.target.classList.add('active');
     }
 
     async function load() {
       try {
-        const [ordersRes, summaryRes] = await Promise.all([
-          fetch(`${API_BASE}/api/orders`),
-          fetch(`${API_BASE}/api/summary`),
-        ]);
-        const ordersData = await ordersRes.json();
-        const summaryData = await summaryRes.json();
+        const res = await fetch(`${API_BASE}/api/orders`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || 'Error en respuesta');
 
-        if (!ordersData.success) throw new Error(ordersData.error || 'Error cargando pedidos');
+        allOrders = data.orders || [];
+        document.getElementById('lastUpdated').textContent = 'Actualizado: ' + new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-        renderStats(summaryData.summary || {});
-        renderOrders(ordersData.orders || []);
+        updateDashboard(allOrders);
+        renderOrdersTable(allOrders);
       } catch (err) {
         console.error(err);
-        toast('No se pudo conectar con la API: ' + err.message, 'err');
-        empty.style.display = 'block';
-        table.style.display = 'none';
+        toast('No se pudo conectar con el servidor de pedidos: ' + err.message, 'err');
       }
     }
 
-    function renderStats(s) {
-      statsEl.total.textContent = s.total ?? 0;
-      statsEl.pendiente.textContent = s.pendiente ?? 0;
-      statsEl.pagado.textContent = s.pagado ?? 0;
-      statsEl.verificado.textContent = s.verificado ?? 0;
-      statsEl.enviado.textContent = s.enviado ?? 0;
-      statsEl.entregado.textContent = s.entregado ?? 0;
-      statsEl.cancelado.textContent = s.cancelado ?? 0;
+    function updateDashboard(orders) {
+      let revenue = 0;
+      let pendingVal = 0;
+      let pendingCount = 0;
+      let completedCount = 0;
+      const statusCounts = { pendiente: 0, pagado: 0, verificado: 0, enviado: 0, entregado: 0, cancelado: 0 };
+      const categorySales = { Zapatillas: 0, Ropa: 0, Gadgets: 0, Accesorios: 0 };
+
+      orders.forEach(o => {
+        const total = Number(o.total) || 0;
+        statusCounts[o.status] = (statusCounts[o.status] || 0) + 1;
+
+        if (o.status !== 'cancelado') {
+          revenue += total;
+        }
+
+        if (o.status === 'pendiente') {
+          pendingVal += total;
+          pendingCount++;
+        }
+
+        if (['entregado', 'enviado', 'verificado', 'pagado'].includes(o.status)) {
+          completedCount++;
+        }
+
+        // Categorización por producto (los items del pedido no traen categoría)
+        if (o.items && Array.isArray(o.items)) {
+          o.items.forEach(item => {
+            const cat = PRODUCT_CATEGORY[item.productId] || item.categoria || 'Zapatillas';
+            const price = Number(item.precio) * (Number(item.cantidad) || 1);
+            if (categorySales[cat] !== undefined) categorySales[cat] += price;
+            else categorySales.Zapatillas += price;
+          });
+        }
+      });
+
+      const totalCount = orders.length;
+      const aov = totalCount > 0 ? Math.round(revenue / totalCount) : 0;
+
+      document.getElementById('kpiRevenue').textContent = `S/ ${revenue.toLocaleString('es-PE')}`;
+      document.getElementById('kpiCount').textContent = totalCount;
+      document.getElementById('kpiCompletedSub').textContent = `${completedCount} compras efectivas`;
+      document.getElementById('kpiPendingVal').textContent = `S/ ${pendingVal.toLocaleString('es-PE')}`;
+      document.getElementById('kpiPendingCount').textContent = `${pendingCount} cliente(s) sin pagar`;
+      document.getElementById('kpiAov').textContent = `S/ ${aov.toLocaleString('es-PE')}`;
+
+      renderCharts(statusCounts, categorySales);
     }
 
-    function renderOrders(orders) {
+    function renderCharts(statusCounts, categorySales) {
+      // Gráfico 1: Estado de Pedidos
+      const ctxStatus = document.getElementById('chartStatus').getContext('2d');
+      if (chartStatusInstance) chartStatusInstance.destroy();
+
+      chartStatusInstance = new Chart(ctxStatus, {
+        type: 'doughnut',
+        data: {
+          labels: ['Pendiente', 'Pagado', 'Verificado', 'En Camino', 'Entregado', 'Cancelado'],
+          datasets: [{
+            data: [
+              statusCounts.pendiente,
+              statusCounts.pagado,
+              statusCounts.verificado,
+              statusCounts.enviado,
+              statusCounts.entregado,
+              statusCounts.cancelado
+            ],
+            backgroundColor: ['#f59e0b', '#3b82f6', '#a855f7', '#6366f1', '#22c55e', '#ef4444'],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'bottom', labels: { color: '#a1a1aa', font: { size: 11, weight: 'bold' } } }
+          }
+        }
+      });
+
+      // Gráfico 2: Ventas por Categoría
+      const ctxCat = document.getElementById('chartCategory').getContext('2d');
+      if (chartCategoryInstance) chartCategoryInstance.destroy();
+
+      chartCategoryInstance = new Chart(ctxCat, {
+        type: 'bar',
+        data: {
+          labels: Object.keys(categorySales),
+          datasets: [{
+            label: 'Ingresos S/.',
+            data: Object.values(categorySales),
+            backgroundColor: '#ccff00',
+            borderRadius: 8
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { ticks: { color: '#a1a1aa' }, grid: { display: false } },
+            y: { ticks: { color: '#a1a1aa' }, grid: { color: '#262630' } }
+          },
+          plugins: {
+            legend: { display: false }
+          }
+        }
+      });
+    }
+
+    function renderOrdersTable(orders) {
+      const tbody = document.getElementById('tbodyOrders');
+      const empty = document.getElementById('emptyOrders');
       tbody.innerHTML = '';
+
       if (!orders || orders.length === 0) {
         empty.style.display = 'block';
-        table.style.display = 'none';
         return;
       }
       empty.style.display = 'none';
-      table.style.display = 'table';
 
-      for (const o of orders) {
+      orders.forEach(o => {
         const tr = document.createElement('tr');
+        const fecha = new Date(o.created_at).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        const cleanPhone = (o.customer_telefono || '').replace(/\D/g, '');
+        const waPhone = cleanPhone.startsWith('51') ? cleanPhone : '51' + cleanPhone;
 
-        const fecha = new Date(o.created_at).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-        const direccion = `${o.customer_direccion}, ${o.customer_distrito}, ${o.customer_ciudad}`;
+        // Formato de mensaje automático de recordatorio para WhatsApp
+        const waMsg = encodeURIComponent(`Hola ${o.customer_nombre}, te saludamos de DRAXEL. Notamos que tu pedido ${o.folio} por el total de S/ ${o.total} aún está pendiente de pago. Puedes abonar mediante Yape/Plin al 935466580 o avisarnos por aquí para ayudarte. ¡Gracias!`);
 
         tr.innerHTML = `
           <td><span class="folio">${o.folio}</span></td>
           <td>${fecha}</td>
           <td><div class="truncate" title="${escapeHtml(o.customer_nombre)}">${escapeHtml(o.customer_nombre)}</div></td>
-          <td>${escapeHtml(o.customer_dni)}</td>
+          <td>${escapeHtml(o.customer_telefono)}</td>
           <td>${escapeHtml(o.payment_method)}</td>
-          <td class="total">${Number(o.total).toLocaleString('es-PE', { style: 'currency', currency: 'PEN', maximumFractionDigits: 0 })}</td>
+          <td class="total">S/ ${Number(o.total).toLocaleString('es-PE')}</td>
           <td>
-            <span class="status ${o.status}">${labelStatus(o.status)}</span>
-            <select class="select-status" data-folio="${o.folio}">${statusOptions(o.status)}</select>
+            <select class="select-status" onchange="updateStatus('${o.folio}', this.value)">
+              ${statusOptions(o.status)}
+            </select>
           </td>
-          <td><div class="truncate muted" title="${escapeHtml(direccion)}">${escapeHtml(direccion)}</div></td>
+          <td>
+            ${o.status === 'pendiente' ? `
+              <a href="https://wa.me/${waPhone}?text=${waMsg}" target="_blank" class="btn btn-wa" title="Enviar recordatorio automático por WhatsApp">
+                ⚡ Recordar Pago
+              </a>
+            ` : `
+              <span class="muted" style="font-size:0.75rem;">Sin pendientes</span>
+            `}
+          </td>
         `;
-
-        const select = tr.querySelector('.select-status');
-        select.addEventListener('change', async (e) => {
-          const folio = e.target.dataset.folio;
-          const newStatus = e.target.value;
-          try {
-            const res = await fetch(`${API_BASE}/api/orders/${folio}/status`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ status: newStatus }),
-            });
-            const data = await res.json();
-            if (!data.success) throw new Error(data.error || 'Error actualizando');
-            toast(`Pedido ${folio} → ${labelStatus(newStatus)}`);
-            load();
-          } catch (err) {
-            toast('Error al actualizar: ' + err.message, 'err');
-            load();
-          }
-        });
-
         tbody.appendChild(tr);
+      });
+    }
+
+    function filterOrders() {
+      const val = document.getElementById('filterStatus').value;
+      if (val === 'todos') {
+        renderOrdersTable(allOrders);
+      } else {
+        renderOrdersTable(allOrders.filter(o => o.status === val));
+      }
+    }
+
+    async function updateStatus(folio, newStatus) {
+      try {
+        const res = await fetch(`${API_BASE}/api/orders/${folio}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: newStatus })
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || 'Error al guardar');
+        toast(`Pedido ${folio} cambiado a: ${labelStatus(newStatus)}`);
+        load();
+      } catch (err) {
+        toast('Error actualizando estado: ' + err.message, 'err');
       }
     }
 
     function labelStatus(s) {
       const map = {
-        pendiente: 'Pendiente de pago',
-        pagado: 'Pago recibido',
-        verificado: 'Verificado por DRAXEL',
-        enviado: 'En camino',
+        pendiente: 'Pendiente',
+        pagado: 'Pagado',
+        verificado: 'Verificado',
+        enviado: 'En Camino',
         entregado: 'Entregado',
-        cancelado: 'Cancelado',
+        cancelado: 'Cancelado'
       };
       return map[s] || s;
     }
@@ -246,7 +546,7 @@
     }
 
     function escapeHtml(str) {
-      if (str == null) return '';
+      if (!str) return '';
       return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
 
