@@ -86,6 +86,22 @@ db.run(`
   )
 `);
 
+// Libro de Reclamaciones (D.Leg. N.º 21678 / Ley N.º 29571)
+db.run(`
+  CREATE TABLE IF NOT EXISTS reclamaciones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    folio TEXT UNIQUE NOT NULL,
+    nombre TEXT NOT NULL,
+    contacto TEXT NOT NULL,
+    tipo TEXT NOT NULL DEFAULT 'Reclamo',
+    descripcion TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'pendiente',
+    respuesta TEXT,
+    actualizado_at TEXT,
+    created_at TEXT NOT NULL
+  )
+`);
+
 // Migración: asociar pedidos a una cuenta (ignora si ya existe la columna)
 db.exec('ALTER TABLE orders ADD COLUMN user_id INTEGER', (err) => {
   if (err && !/duplicate column/i.test(err.message)) {
@@ -547,6 +563,15 @@ app.patch('/api/orders/:folio/status', requireAdmin, (req, res) => {
   });
 });
 
+// Eliminar un pedido por folio (solo admin) — para limpiar pedidos de prueba
+app.delete('/api/orders/:folio', requireAdmin, (req, res) => {
+  db.run('DELETE FROM orders WHERE folio = ?', [req.params.folio], function(err) {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    if (this.changes === 0) return res.status(404).json({ success: false, error: 'Pedido no encontrado' });
+    res.json({ success: true, folio: req.params.folio, message: 'Pedido eliminado' });
+  });
+});
+
 // Tabla de productos
 const initProducts = () => {
   db.run(`
@@ -825,6 +850,91 @@ app.delete('/api/products/:id', requireAdmin, (req, res) => {
     if (this.changes === 0) return res.status(404).json({ success: false, error: 'Producto no encontrado' });
     res.json({ success: true, id: req.params.id, message: 'Producto eliminado' });
   });
+});
+
+// ==================== LIBRO DE RECLAMACIONES (D.Leg. N.º 21678 / Ley N.º 29571) ====================
+
+const RECLAMACION_TIPOS = ['Reclamo', 'Sugerencia', 'Consulta', 'Queja'];
+const RECLAMACION_ESTADOS = ['pendiente', 'en_proceso', 'resuelto', 'cerrado'];
+
+// Registrar reclamación (público — la llena el cliente desde la tienda)
+// El folio lo genera el servidor: REQ-AAAA-NNN (correlativo del año)
+app.post('/api/reclamaciones', (req, res) => {
+  const { nombre, contacto, tipo, descripcion } = req.body || {};
+  const nom = String(nombre || '').trim();
+  const con = String(contacto || '').trim();
+  const desc = String(descripcion || '').trim();
+  const tip = String(tipo || '').trim();
+
+  if (!nom || nom.length < 2) {
+    return res.status(400).json({ success: false, error: 'El nombre es requerido' });
+  }
+  if (!con || con.length < 5) {
+    return res.status(400).json({ success: false, error: 'El contacto (correo o WhatsApp) es requerido' });
+  }
+  if (!RECLAMACION_TIPOS.includes(tip)) {
+    return res.status(400).json({ success: false, error: 'Tipo de registro no válido' });
+  }
+  if (!desc || desc.length < 10) {
+    return res.status(400).json({ success: false, error: 'Describe tu caso con más detalle (mínimo 10 caracteres)' });
+  }
+
+  const year = new Date().getFullYear();
+  const insert = (n) => {
+    const folio = `REQ-${year}-${String(n).padStart(3, '0')}`;
+    db.run(
+      'INSERT INTO reclamaciones (folio, nombre, contacto, tipo, descripcion, estado, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [folio, nom, con, tip, desc, 'pendiente', new Date().toISOString()],
+      function(err) {
+        if (err) {
+          // Choque de folio (escritas concurrentes): reintentar con el siguiente número
+          if (/UNIQUE constraint/i.test(err.message)) {
+            return insert(n + 1);
+          }
+          return res.status(500).json({ success: false, error: err.message });
+        }
+        res.status(201).json({
+          success: true,
+          folio,
+          message: 'Reclamo registrado. Te contactaremos en un máximo de 24 horas hábiles.'
+        });
+      }
+    );
+  };
+
+  db.get('SELECT COUNT(*) AS n FROM reclamaciones WHERE folio LIKE ?', [`REQ-${year}-%`], (err, row) => {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    insert((row ? row.n : 0) + 1);
+  });
+});
+
+// Listar reclamaciones (solo admin)
+app.get('/api/reclamaciones', requireAdmin, (req, res) => {
+  db.all('SELECT * FROM reclamaciones ORDER BY created_at DESC', [], (err, rows) => {
+    if (err) return res.status(500).json({ success: false, error: err.message });
+    res.json({ success: true, reclamaciones: rows || [] });
+  });
+});
+
+// Actualizar estado y respuesta de una reclamación (solo admin)
+app.post('/api/reclamaciones/:folio/estado', requireAdmin, (req, res) => {
+  const { estado, respuesta } = req.body || {};
+  const folio = String(req.params.folio || '').trim();
+  const est = String(estado || '').trim();
+
+  if (!RECLAMACION_ESTADOS.includes(est)) {
+    return res.status(400).json({ success: false, error: `Estado inválido. Usa: ${RECLAMACION_ESTADOS.join(', ')}` });
+  }
+
+  db.run(
+    'UPDATE reclamaciones SET estado = ?, respuesta = ?, actualizado_at = ? WHERE folio = ?',
+    [est, String(respuesta || '').trim() || null, new Date().toISOString(), folio],
+    function(err) {
+      if (err) return res.status(500).json({ success: false, error: err.message });
+      if (this.changes === 0) return res.status(404).json({ success: false, error: 'Reclamación no encontrada' });
+      res.json({ success: true, folio, estado: est, message: 'Reclamación actualizada' });
+    }
+  );
 });
 
 app.listen(PORT, '0.0.0.0', () => {

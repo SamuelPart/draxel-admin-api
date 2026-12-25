@@ -156,6 +156,7 @@
       <button class="tab-btn" data-tab="stock" onclick="switchTab('stock')">👟 Stock por Talla</button>
       <button class="tab-btn" data-tab="productos" onclick="switchTab('productos')">🏷️ Productos</button>
       <button class="tab-btn" data-tab="clientes" onclick="switchTab('clientes')">👥 Clientes</button>
+      <button class="tab-btn" data-tab="reclamaciones" onclick="switchTab('reclamaciones')">📓 Reclamaciones</button>
     </div>
 
     <!-- TAB 1: DASHBOARD DE VENTAS & ANALÍTICA -->
@@ -367,6 +368,42 @@
         «Eliminar» borra la cuenta de forma permanente (conserva sus pedidos sin vínculo).
       </p>
     </div>
+
+    <!-- TAB 6: LIBRO DE RECLAMACIONES (D.Leg. N.º 21678 / Ley N.º 29571) -->
+    <div id="tab-reclamaciones" style="display:none;">
+      <div style="margin-bottom:16px;">
+        <h2 style="font-size:1.1rem; font-weight:800;">Libro de Reclamaciones</h2>
+        <p class="muted">Reclamos, sugerencias, consultas y quejas registrados por clientes — D.Leg. N.º 21678 / Ley N.º 29571</p>
+      </div>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Folio</th>
+              <th>Fecha</th>
+              <th>Nombre</th>
+              <th>Contacto</th>
+              <th>Tipo</th>
+              <th>Descripción</th>
+              <th>Estado</th>
+              <th>Respuesta</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyReclamaciones"></tbody>
+        </table>
+        <div id="emptyReclamaciones" class="empty" style="display:none;">
+          <h2>Sin reclamaciones</h2>
+          <p class="muted">Todavía no hay registros en el Libro de Reclamaciones.</p>
+        </div>
+      </div>
+
+      <p class="muted" style="margin-top:12px; font-size:0.85rem;">
+        Elige el estado, escribe la respuesta y pulsa «Guardar» para registrarla con el folio correspondiente.
+        Compromiso legal: respuesta al cliente en un máximo de 24 horas hábiles.
+      </p>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -480,11 +517,13 @@
       document.getElementById('tab-stock').style.display = 'none';
       document.getElementById('tab-productos').style.display = 'none';
       document.getElementById('tab-clientes').style.display = 'none';
+      document.getElementById('tab-reclamaciones').style.display = 'none';
 
       document.getElementById(`tab-${tabId}`).style.display = 'block';
       if (tabId === 'clientes') loadClients();
       if (tabId === 'stock') renderStockTable();
       if (tabId === 'productos') renderProductsTable();
+      if (tabId === 'reclamaciones') loadReclamaciones();
     }
 
     async function load() {
@@ -852,6 +891,90 @@
         if (!data.success) throw new Error(data.error || 'Error al eliminar la cuenta');
         toast(data.message || 'Cuenta eliminada ✓', 'ok');
         await loadClients();
+      } catch (err) {
+        toast('Error: ' + err.message, 'err');
+      }
+    }
+
+    // ==================== RECLAMACIONES (Libro de Reclamaciones) ====================
+    let allReclamaciones = [];
+
+    const RECLAMACION_ESTADOS = ['pendiente', 'en_proceso', 'resuelto', 'cerrado'];
+    const RECLAMACION_ESTADO_LABEL = {
+      pendiente: 'Pendiente',
+      en_proceso: 'En proceso',
+      resuelto: 'Resuelto',
+      cerrado: 'Cerrado'
+    };
+
+    async function loadReclamaciones() {
+      try {
+        const res = await fetch(`${API_BASE}/api/reclamaciones`, { headers: authHeaders() });
+        const data = await res.json();
+        if (res.status === 401) { authToken = null; localStorage.removeItem('draxel_admin_token'); showLogin(); return; }
+        if (!data.success) throw new Error(data.error || 'Error al cargar reclamaciones');
+        allReclamaciones = data.reclamaciones || [];
+        renderReclamacionesTable();
+      } catch (err) {
+        toast('Error: ' + err.message, 'err');
+      }
+    }
+
+    function renderReclamacionesTable() {
+      const tbody = document.getElementById('tbodyReclamaciones');
+      const empty = document.getElementById('emptyReclamaciones');
+      if (!tbody) return;
+      if (allReclamaciones.length === 0) {
+        tbody.innerHTML = '';
+        if (empty) empty.style.display = 'block';
+        return;
+      }
+      empty.style.display = 'none';
+      tbody.innerHTML = allReclamaciones.map(r => {
+        const folio = escapeHtml(r.folio || '');
+        const estadoOpts = RECLAMACION_ESTADOS.map(e =>
+          `<option value="${e}" ${r.estado === e ? 'selected' : ''}>${RECLAMACION_ESTADO_LABEL[e] || e}</option>`
+        ).join('');
+        const dotColor = r.estado === 'pendiente' ? '#f59e0b'
+          : r.estado === 'en_proceso' ? '#3b82f6'
+          : '#22c55e';
+        return `
+          <tr>
+            <td><strong>${folio}</strong></td>
+            <td class="muted">${fmtDate(r.created_at)}</td>
+            <td>${escapeHtml(r.nombre || '')}</td>
+            <td>${escapeHtml(r.contacto || '')}</td>
+            <td>${escapeHtml(r.tipo || '')}</td>
+            <td style="max-width:280px; white-space:pre-wrap; vertical-align:top;">${escapeHtml(r.descripcion || '')}</td>
+            <td>
+              <span style="display:inline-block; width:9px; height:9px; border-radius:50%; background:${dotColor}; margin-bottom:4px;"></span>
+              <select id="estado-${folio}" class="select-status" style="min-width:130px;">${estadoOpts}</select>
+              ${r.actualizado_at ? `<div class="muted" style="font-size:0.72rem; margin-top:4px;">Actualizado ${fmtDate(r.actualizado_at)}</div>` : ''}
+            </td>
+            <td style="max-width:220px; vertical-align:top;"><textarea id="respuesta-${folio}" class="field" rows="2" placeholder="Respuesta al cliente" style="width:210px;">${escapeHtml(r.respuesta || '')}</textarea></td>
+            <td style="white-space:nowrap; vertical-align:top;"><button class="btn acid" onclick="saveReclamacionEstado('${folio}')">💾 Guardar</button></td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function saveReclamacionEstado(folio) {
+      const select = document.getElementById(`estado-${folio}`);
+      const input = document.getElementById(`respuesta-${folio}`);
+      if (!select || !input) return;
+      const estado = select.value;
+      const respuesta = input.value.trim();
+      try {
+        const res = await fetch(`${API_BASE}/api/reclamaciones/${encodeURIComponent(folio)}/estado`, {
+          method: 'POST',
+          headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ estado, respuesta: respuesta || null })
+        });
+        const data = await res.json();
+        if (res.status === 401) { authToken = null; localStorage.removeItem('draxel_admin_token'); showLogin(); return; }
+        if (!data.success) throw new Error(data.error || 'Error al actualizar la reclamación');
+        toast(`${folio}: estado ${RECLAMACION_ESTADO_LABEL[estado] || estado} ✓`, 'ok');
+        await loadReclamaciones();
       } catch (err) {
         toast('Error: ' + err.message, 'err');
       }
