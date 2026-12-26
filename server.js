@@ -908,6 +908,21 @@ app.post('/api/reclamaciones', (req, res) => {
   });
 });
 
+// Último registro del libro (público, mínimo): la tienda lo consulta para
+// re-mostrar la confirmación "Registro recibido · Folio …" al volver, sin
+// depender de localStorage. Solo expone folio, estado y respuesta; nunca
+// nombre, contacto ni descripción del cliente.
+app.get('/api/reclamaciones/ultima', (req, res) => {
+  db.get(
+    'SELECT folio, estado, respuesta, created_at FROM reclamaciones ORDER BY created_at DESC, folio DESC LIMIT 1',
+    [],
+    (err, row) => {
+      if (err) return res.status(500).json({ success: false, error: err.message });
+      res.json({ success: true, ultima: row || null });
+    }
+  );
+});
+
 // Listar reclamaciones (solo admin)
 app.get('/api/reclamaciones', requireAdmin, (req, res) => {
   db.all('SELECT * FROM reclamaciones ORDER BY created_at DESC', [], (err, rows) => {
