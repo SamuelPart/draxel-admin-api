@@ -4,6 +4,7 @@ const cors = require('cors');
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const crypto = require('crypto');
+const fs = require('fs');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -15,7 +16,32 @@ app.use(express.json());
 app.use(express.static(path.join(__dirname, 'admin')));
 
 // Base de datos SQLite
-const dbPath = path.join(__dirname, 'draxel.db');
+// En Render el disco del servicio es EFÍMERO: cada despliegue borra el
+// directorio de la app (incluido ./draxel.db) y los datos se pierden.
+// Para que cuentas, pedidos y libro de reclamaciones sobrevivan, se monta un
+// disco persistente en /opt/render/data.
+// Prioridad: DATABASE_PATH (variable de entorno) > /opt/render/data > ./draxel.db
+const renderDataDir = '/opt/render/data';
+let dbPath;
+if (process.env.DATABASE_PATH) {
+  // Puede indicar la carpeta del mount o el archivo .db directamente
+  dbPath = process.env.DATABASE_PATH.endsWith('.db')
+    ? process.env.DATABASE_PATH
+    : path.join(process.env.DATABASE_PATH, 'draxel.db');
+} else if (fs.existsSync(renderDataDir)) {
+  dbPath = path.join(renderDataDir, 'draxel.db');
+} else {
+  dbPath = path.join(__dirname, 'draxel.db');
+}
+// Asegura que la carpeta donde vivirá el archivo exista (mount vacío nuevo)
+try {
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+} catch (e) {
+  console.error('No se pudo crear el directorio de la base de datos:', e.message);
+}
+if (dbPath === path.join(__dirname, 'draxel.db')) {
+  console.warn('⚠️  Sin disco persistente (no existe /opt/render/data): la base de datos será EFÍMERA y se perderá en cada despliegue de Render.');
+}
 const db = new sqlite3.Database(dbPath, (err) => {
   if (err) {
     console.error('Error al abrir la base de datos:', err.message);
