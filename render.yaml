@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: draxel-admin-api
+    env: node
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 20.x
+      - key: DATABASE_URL
+        sync: false
