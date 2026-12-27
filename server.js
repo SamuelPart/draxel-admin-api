@@ -1002,7 +1002,7 @@ async function start() {
   console.log('📁 Conectado a Postgres (Supabase)');
 
   await initSchema();
-  await seedProducts();
+  // await seedProducts();
   await ensureAdmin();
 
   // Limpieza de sesiones expiradas
